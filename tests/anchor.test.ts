@@ -110,6 +110,21 @@ describe("Scratchpad manual", () => {
       { pubkey: wallet, isSigner: true, isWritable: false },
     ]);
 
-    console.log("ALL TESTS DONE");
+        const balBefore = await pg.connection.getBalance(wallet);
+    console.log("Balance before withdraw:", balBefore);
+
+    await send("withdraw", await disc("withdraw"), [
+      { pubkey: state, isSigner: false, isWritable: true },
+      { pubkey: pool, isSigner: false, isWritable: true },
+      { pubkey: userAccount, isSigner: false, isWritable: true },
+      { pubkey: wallet, isSigner: true, isWritable: true },
+      { pubkey: wallet, isSigner: false, isWritable: true },
+    ]);
+
+    const balAfter = await pg.connection.getBalance(wallet);
+    console.log("Balance after withdraw:", balAfter);
+    console.log("Principal returned approx:", balAfter - balBefore);
+
+   console.log("ALL TESTS DONE");
   });
 });
