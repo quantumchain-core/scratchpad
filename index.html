@@ -1,14 +1,20 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Scratchpad</title>
 <script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
-<style>body{font-family:Arial;background:#0f0f1a;color:#fff;text-align:center;padding:40px}button{background:#9945FF;color:#fff;border:0;padding:14px 24px;margin:8px;border-radius:10px;font-size:16px;cursor:pointer}button:hover{background:#14F195;color:#000}#log{white-space:pre-wrap;text-align:left;max-width:700px;margin:20px auto;background:#1a1a2e;padding:16px;border-radius:10px;font-size:13px;word-break:break-all}.card{font-size:80px}</style>
+<style>body{font-family:Arial;background:#0f0f1a;color:#fff;text-align:center;padding:40px}button{background:#9945FF;color:#fff;border:0;padding:14px 24px;margin:8px;border-radius:10px;font-size:16px;cursor:pointer}button:hover{background:#14F195;color:#000}select,input{padding:12px;border-radius:10px;font-size:16px;margin:8px}#log{white-space:pre-wrap;text-align:left;max-width:700px;margin:20px auto;background:#1a1a2e;padding:16px;border-radius:10px;font-size:13px;word-break:break-all}.card{font-size:80px}</style>
 </head><body>
 <h1>🎟️ Scratchpad</h1>
 <p>No-loss prize savings on Solana. Deposit, scratch, win. Principal always withdrawable.</p>
 <p>Tier 5 Pool | Devnet</p>
-<div class="card">🃏</div>
+<div class="card" id="card">🃏</div>
 <button onclick="connect()">Connect Phantom</button><br>
-<button onclick="act('deposit')">Deposit 0.01 SOL</button>
+<input id="amount" type="number" value="0.01" step="0.01" min="0.001" style="width:90px"> SOL
+<select id="lock">
+  <option value="1">Daily Lock</option>
+  <option value="2" selected>Monthly Lock</option>
+  <option value="3">Yearly Lock</option>
+</select><br>
+<button onclick="act('deposit')">Deposit</button>
 <button onclick="act('scratch')">Scratch Card</button>
 <button onclick="act('withdraw')">Withdraw Principal</button>
 <div id="log">Connect Phantom wallet on Devnet to start.</div>
@@ -32,25 +38,37 @@ function u64(n){const b=new Uint8Array(8);new DataView(b.buffer).setBigUint64(0,
 async function act(name){
   if(!wallet){await connect(); if(!wallet)return;}
   try{
-    const tier=new Uint8Array(4); new DataView(tier.buffer).setUint32(0,5,true);
-    const [state]=PublicKey.findProgramAddressSync([new TextEncoder().encode("state")],programId);
-    const [pool]=PublicKey.findProgramAddressSync([new TextEncoder().encode("pool"),tier,new Uint8Array([0])],programId);
-    const [user]=PublicKey.findProgramAddressSync([new TextEncoder().encode("user"),wallet.toBuffer(),pool.toBuffer()],programId);
+    const tier=u64(5);
+    const enc=new TextEncoder();
+    const [state]=PublicKey.findProgramAddressSync([enc.encode("state2")],programId);
+    const [pool]=PublicKey.findProgramAddressSync([enc.encode("pool2"),tier,new Uint8Array([0])],programId);
+    const [user]=PublicKey.findProgramAddressSync([enc.encode("user2"),wallet.toBuffer(),pool.toBuffer()],programId);
     let data=await disc(name), keys=[];
     if(name==="deposit"){
-      data=new Uint8Array([...data,...u64(10000000)]);
+      const lamports=Math.round(parseFloat(document.getElementById("amount").value)*1e9);
+      const lockType=parseInt(document.getElementById("lock").value);
+      data=new Uint8Array([...data,...u64(lamports),lockType]);
       keys=[{pubkey:state,isSigner:false,isWritable:true},{pubkey:pool,isSigner:false,isWritable:true},{pubkey:user,isSigner:false,isWritable:true},{pubkey:wallet,isSigner:true,isWritable:true},{pubkey:SystemProgram.programId,isSigner:false,isWritable:false}];
+      log("Depositing "+(lamports/1e9)+" SOL, lock "+lockType+"...");
     }else if(name==="scratch"){
-      keys=[{pubkey:state,isSigner:false,isWritable:true},{pubkey:pool,isSigner:false,isWritable:true},{pubkey:user,isSigner:false,isWritable:true},{pubkey:wallet,isSigner:true,isWritable:false}];
+      keys=[{pubkey:state,isSigner:false,isWritable:true},{pubkey:pool,isSigner:false,isWritable:true},{pubkey:user,isSigner:false,isWritable:true},{pubkey:wallet,isSigner:true,isWritable:true}];
+      document.getElementById("card").textContent="🎰";
     }else{
       keys=[{pubkey:state,isSigner:false,isWritable:true},{pubkey:pool,isSigner:false,isWritable:true},{pubkey:user,isSigner:false,isWritable:true},{pubkey:wallet,isSigner:true,isWritable:true},{pubkey:wallet,isSigner:false,isWritable:true}];
     }
     const tx=new Transaction().add(new TransactionInstruction({programId,keys,data}));
     tx.feePayer=wallet; tx.recentBlockhash=(await conn.getLatestBlockhash()).blockhash;
+    const balBefore=await conn.getBalance(wallet);
     const {signature}=await window.solana.signAndSendTransaction(tx);
     log(name+" tx: https://explorer.solana.com/tx/"+signature+"?cluster=devnet");
     await conn.confirmTransaction(signature,"confirmed");
-    log(name+" confirmed ✅ Balance: "+(await conn.getBalance(wallet))/1e9+" SOL");
+    const balAfter=await conn.getBalance(wallet);
+    if(name==="scratch"){
+      const won=(balAfter-balBefore)/1e9;
+      document.getElementById("card").textContent=won>0?"🎉":"🃏";
+      log(won>0?("You won "+won.toFixed(6)+" SOL 🎉"):"No win this time, principal safe.");
+    }
+    log(name+" confirmed ✅ Balance: "+(balAfter/1e9)+" SOL");
   }catch(e){log(name+" error: "+e.message);}
 }
 </script></body></html>
