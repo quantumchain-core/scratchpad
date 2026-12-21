@@ -177,6 +177,22 @@ pub mod scratchpad {
         msg!("Withdraw principal {}", amount);
         Ok(())
     }
+        pub fn fund_prize(ctx: Context<FundPrize>, amount: u64) -> Result<()> {
+        require!(amount > 0, ErrorCode::InvalidAmount);
+        system_program::transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.key(),
+                system_program::Transfer {
+                    from: ctx.accounts.funder.to_account_info(),
+                    to: ctx.accounts.prize_vault.to_account_info(),
+                },
+            ),
+            amount,
+        )?;
+        ctx.accounts.pool.prize_balance = ctx.accounts.pool.prize_balance.checked_add(amount).ok_or(ErrorCode::Overflow)?;
+        msg!("Prize funded {} by {}", amount, ctx.accounts.funder.key());
+        Ok(())
+    }
 }
 
 #[derive(Accounts)]
@@ -258,6 +274,16 @@ pub struct Withdraw<'info> {
     pub user_account: Account<'info, UserAccount>,
     #[account(mut)]
     pub owner: Signer<'info>,
+}
+#[derive(Accounts)]
+pub struct FundPrize<'info> {
+    #[account(mut, seeds = [b"pool3", pool.tier.to_le_bytes().as_ref(), &[pool.pool_id]], bump = pool.bump)]
+    pub pool: Account<'info, Pool>,
+    #[account(mut, seeds = [b"prize", pool.key().as_ref()], bump = prize_vault.bump)]
+    pub prize_vault: Account<'info, PrizeVault>,
+    #[account(mut)]
+    pub funder: Signer<'info>,
+    pub system_program: Program<'info, System>,
 }
 
 #[account]
