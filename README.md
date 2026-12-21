@@ -1,5 +1,5 @@
 # Scratchpad
-
+**Live Demo:** https://quantumchain-core.github.io/scratchpad/ (Phantom wallet, Devnet mode)
 No-loss prize savings + scratch cards on Solana.
 
 Deposit into a tier pool, your principal is always withdrawable. Yield generated on pooled deposits funds prizes and scratch card rewards. Every deposit earns a scratch card.
