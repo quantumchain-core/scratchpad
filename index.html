@@ -70,10 +70,17 @@ async function act(name){
     const balBefore=await conn.getBalance(wallet);
     const {signature}=await window.solana.signAndSendTransaction(tx);
     log(name+" tx: https://explorer.solana.com/tx/"+signature+"?cluster=devnet");
-    await conn.confirmTransaction(signature,"confirmed");
+       await conn.confirmTransaction(signature,"confirmed");
+    await new Promise(r=>setTimeout(r,2000));
     const balAfter=await conn.getBalance(wallet);
     if(name==="scratch"){
-      const won=(balAfter-balBefore)/1e9;
+      const txInfo=await conn.getTransaction(signature,{commitment:"confirmed",maxSupportedTransactionVersion:0});
+      let won=0;
+      if(txInfo && txInfo.meta){
+        const keys=txInfo.transaction.message.accountKeys.map(k=>k.toString());
+        const i=keys.indexOf(wallet.toString());
+        if(i>=0) won=(txInfo.meta.postBalances[i]-txInfo.meta.preBalances[i]+txInfo.meta.fee)/1e9;
+      }
       document.getElementById("card").textContent=won>0?"🎉":"🃏";
       log(won>0?("You won "+won.toFixed(6)+" SOL 🎉"):"No win this time, principal safe.");
     }
