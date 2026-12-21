@@ -5,12 +5,13 @@
 </head><body>
 <h1>🎟️ Scratchpad</h1>
 <p>No-loss prize savings on Solana. Deposit, scratch, win. Principal always withdrawable.</p>
-<p>Tier 5 Pool | Devnet</p>
+<p>Tier 5 Pool | Devnet | Rewards paid only from Prize Vault, never from deposits</p>
 <div class="card" id="card">🃏</div>
 <button onclick="connect()">Connect Phantom</button><br>
 <input id="amount" type="number" value="0.01" step="0.01" min="0.001" style="width:90px"> SOL
 <select id="lock">
-  <option value="1">Daily Lock</option>
+  <option value="0">Daily Lock</option>
+  <option value="1">Weekly Lock</option>
   <option value="2" selected>Monthly Lock</option>
   <option value="3">Yearly Lock</option>
 </select><br>
@@ -22,6 +23,7 @@
 const {Connection,PublicKey,Transaction,TransactionInstruction,SystemProgram}=solanaWeb3;
 const conn=new Connection("https://api.devnet.solana.com","confirmed");
 const programId=new PublicKey("F1wTHvVKfsS14HMCiUreLSYt3n9e1xZkMkKWR2xsaxYc");
+const SLOT_HASHES=new PublicKey("SysvarS1otHashes111111111111111111111111111");
 let wallet=null;
 const log=m=>document.getElementById("log").textContent+="\n"+m;
 async function connect(){
@@ -38,23 +40,30 @@ function u64(n){const b=new Uint8Array(8);new DataView(b.buffer).setBigUint64(0,
 async function act(name){
   if(!wallet){await connect(); if(!wallet)return;}
   try{
-    const tier=u64(5);
+    const lockType=parseInt(document.getElementById("lock").value);
     const enc=new TextEncoder();
-    const [state]=PublicKey.findProgramAddressSync([enc.encode("state2")],programId);
-    const [pool]=PublicKey.findProgramAddressSync([enc.encode("pool2"),tier,new Uint8Array([0])],programId);
-    const [user]=PublicKey.findProgramAddressSync([enc.encode("user2"),wallet.toBuffer(),pool.toBuffer()],programId);
+    const [state]=PublicKey.findProgramAddressSync([enc.encode("state3")],programId);
+    const [pool]=PublicKey.findProgramAddressSync([enc.encode("pool3"),u64(5),new Uint8Array([0])],programId);
+    const [prizeVault]=PublicKey.findProgramAddressSync([enc.encode("prize"),pool.toBuffer()],programId);
+    const [user]=PublicKey.findProgramAddressSync([enc.encode("user3"),wallet.toBuffer(),pool.toBuffer(),new Uint8Array([lockType])],programId);
+    const st={pubkey:state,isSigner:false,isWritable:true};
+    const pl={pubkey:pool,isSigner:false,isWritable:true};
+    const pv={pubkey:prizeVault,isSigner:false,isWritable:true};
+    const us={pubkey:user,isSigner:false,isWritable:true};
+    const me={pubkey:wallet,isSigner:true,isWritable:true};
     let data=await disc(name), keys=[];
     if(name==="deposit"){
       const lamports=Math.round(parseFloat(document.getElementById("amount").value)*1e9);
-      const lockType=parseInt(document.getElementById("lock").value);
       data=new Uint8Array([...data,...u64(lamports),lockType]);
-      keys=[{pubkey:state,isSigner:false,isWritable:true},{pubkey:pool,isSigner:false,isWritable:true},{pubkey:user,isSigner:false,isWritable:true},{pubkey:wallet,isSigner:true,isWritable:true},{pubkey:SystemProgram.programId,isSigner:false,isWritable:false}];
+      keys=[st,pl,us,me,{pubkey:SystemProgram.programId,isSigner:false,isWritable:false}];
       log("Depositing "+(lamports/1e9)+" SOL, lock "+lockType+"...");
     }else if(name==="scratch"){
-      keys=[{pubkey:state,isSigner:false,isWritable:true},{pubkey:pool,isSigner:false,isWritable:true},{pubkey:user,isSigner:false,isWritable:true},{pubkey:wallet,isSigner:true,isWritable:true}];
+      data=new Uint8Array([...data,lockType]);
+      keys=[st,pl,pv,us,me,{pubkey:SLOT_HASHES,isSigner:false,isWritable:false}];
       document.getElementById("card").textContent="🎰";
     }else{
-      keys=[{pubkey:state,isSigner:false,isWritable:true},{pubkey:pool,isSigner:false,isWritable:true},{pubkey:user,isSigner:false,isWritable:true},{pubkey:wallet,isSigner:true,isWritable:true},{pubkey:wallet,isSigner:false,isWritable:true}];
+      data=new Uint8Array([...data,lockType]);
+      keys=[st,pl,us,me];
     }
     const tx=new Transaction().add(new TransactionInstruction({programId,keys,data}));
     tx.feePayer=wallet; tx.recentBlockhash=(await conn.getLatestBlockhash()).blockhash;
