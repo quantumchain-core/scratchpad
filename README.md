@@ -142,20 +142,22 @@ only once against a fresh epoch 0; the live epoch 0 has already been consumed.
 ### Try the demo with Phantom
 
 1. Install Phantom and switch its network to **Devnet**.
-2. Serve the static frontend from the repository root:
+2. Get a small amount of devnet SOL for transaction fees from the
+   [Solana Devnet faucet](https://faucet.solana.com/). Faucet limits may apply.
+3. Serve the static frontend from the repository root:
 
    ```sh
    python3 -m http.server 8080
    ```
 
-3. Open `http://localhost:8080/app/` and connect Phantom.
-4. Choose **$1 / Daily** and leave units at 2; the devnet minimum is two
+4. Open `http://localhost:8080/app/` and connect Phantom.
+5. Choose **$1 / Daily** and leave units at 2; the devnet minimum is two
    entries. Click **Get 100 Test USDC** and approve the transaction.
-5. Click **Deposit units**. After the 60-second deposit timer, use **Advance
+6. Click **Deposit units**. After the 60-second deposit timer, use **Advance
    pool** to close the deposit window and assign entries. Wait the 30-second
    lock, then advance the pool to draw and generate winners (advance again if
    needed).
-6. Click **Scratch card**, then **Withdraw**. These tokens are test tokens only
+7. Click **Scratch card**, then **Withdraw**. These tokens are test tokens only
    and cannot be redeemed or transferred to mainnet.
 
 The deposit window is intentionally short. If it expires with no entries,
