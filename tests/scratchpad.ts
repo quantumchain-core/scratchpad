@@ -21,6 +21,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 interface EpochAccount {
   phase: number;
   totalEntries: anchor.BN;
+  totalPrincipal: anchor.BN;
   winnerCount: anchor.BN;
   winnersGenerated: anchor.BN;
   winnerNonce: anchor.BN;
@@ -33,6 +34,7 @@ interface UserEpochAccount {
 
 interface PoolAccount {
   registryCount: anchor.BN;
+  totalPrincipal: anchor.BN;
 }
 
 interface MethodBuilder {
@@ -437,7 +439,11 @@ describe("Scratchpad epoch lifecycle", function () {
       .rpc();
     const after = (await getAccount(provider.connection, userTokens)).amount;
     assert.equal(after - before, BigInt(5 * 10 ** TOKEN_DECIMALS));
-    assert.equal((await program.account.pool.fetch(poolInfo.pool)).registryCount.toNumber(), 0);
+    const refundedPool = await program.account.pool.fetch(poolInfo.pool);
+    const refundedEpoch = await program.account.epoch.fetch(poolInfo.epoch);
+    assert.equal(refundedPool.registryCount.toNumber(), 0);
+    assert.equal(refundedPool.totalPrincipal.toNumber(), 0);
+    assert.equal(refundedEpoch.totalPrincipal.toNumber(), 0);
   });
 
   it("sends the early-exit penalty to the prize vault", async () => {

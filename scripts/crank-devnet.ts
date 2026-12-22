@@ -360,7 +360,7 @@ async function main(): Promise<void> {
     }
 
     if (
-      epoch.phase === 3 &&
+      (epoch.phase === 3 || epoch.phase === 4) &&
       epoch.winnersGenerated < epoch.winnerCount
     ) {
       if (epoch.totalEntries === 0n) {

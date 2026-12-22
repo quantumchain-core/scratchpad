@@ -456,7 +456,8 @@
       setStatus("Draw seed recorded.");
       await refresh();
       return;
-    } else if (epochData.phase === 3 && epochData.winnersGenerated < epochData.winnerCount) {
+    } else if ((epochData.phase === 3 || epochData.phase === 4) &&
+               epochData.winnersGenerated < epochData.winnerCount) {
       const accounts = [];
       for (let offset = 0; offset < BATCH_SIZE; offset++) {
         const nonce = epochData.winnerNonce + BigInt(offset);

@@ -129,7 +129,8 @@ cranking must use a separate, low-balance devnet-only wallet.
 - `assign_entries_batch()` — permissionless bounded assignment of contiguous
   entry ranges before drawing.
 - `select_winners_batch()` — permissionless bounded winner generation after
-  draw, avoiding unbounded work in one Solana transaction.
+  draw, avoiding unbounded work in one Solana transaction. Selection may
+  continue during WITHDRAW if a user withdraws before it completes.
 - `scratch()` — once per user and epoch; record any prize won.
 - `withdraw()` — withdraw during the withdrawal window or exit the lock with
   the 10% principal penalty.
@@ -137,7 +138,7 @@ cranking must use a separate, low-balance devnet-only wallet.
   expiry.
 - `fund_prize(amount)` — sponsor prize funding.
 - `close_epoch()` — close after the withdrawal window and create the next
-  epoch.
+  epoch, only after all winners have been generated.
 - `rollover_batch()` — permissionless bounded processing of registered
   positions into the next epoch.
 

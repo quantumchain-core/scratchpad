@@ -255,16 +255,16 @@ pub mod scratchpad {
             let slot = page.owners.len();
             page.owners.push(ctx.accounts.owner.key());
 
-            let position = &mut ctx.accounts.position;
-            position.owner = ctx.accounts.owner.key();
-            position.pool = ctx.accounts.pool.key();
-            position.units = 0;
-            position.winnings = 0;
-            position.registry_page = expected_registry_page;
-            position.registry_slot =
+            let registry_slot =
                 u8::try_from(slot).map_err(|_| error!(ScratchpadError::InvalidRegistryPage))?;
-            position.registered = true;
-            position.bump = ctx.bumps.position;
+            register_position(
+                &mut ctx.accounts.position,
+                ctx.accounts.owner.key(),
+                ctx.accounts.pool.key(),
+                expected_registry_page,
+                registry_slot,
+                ctx.bumps.position,
+            );
             ctx.accounts.pool.registry_count = ctx
                 .accounts
                 .pool
@@ -533,7 +533,7 @@ pub mod scratchpad {
     ) -> Result<()> {
         let epoch = &mut ctx.accounts.epoch;
         let epoch_key = epoch.key();
-        require!(epoch.phase == PHASE_DRAWN, ScratchpadError::WrongPhase);
+        require_winner_selection_open(epoch.phase)?;
         require!(
             epoch.winners_generated < epoch.winner_count,
             ScratchpadError::WinnersComplete
@@ -914,6 +914,12 @@ pub mod scratchpad {
             .total_principal
             .checked_sub(amount)
             .ok_or(ScratchpadError::ArithmeticOverflow)?;
+        ctx.accounts.epoch.total_principal = ctx
+            .accounts
+            .epoch
+            .total_principal
+            .checked_sub(amount)
+            .ok_or(ScratchpadError::ArithmeticOverflow)?;
         ctx.accounts.user_epoch.refund_claimed = true;
         if ctx.accounts.position.registered && ctx.accounts.position.units == 0 {
             remove_from_registry(
@@ -985,6 +991,10 @@ pub mod scratchpad {
                 now >= ctx.accounts.source_epoch.withdraw_end,
                 ScratchpadError::WithdrawWindowOpen
             );
+            require_winners_complete(
+                ctx.accounts.source_epoch.winners_generated,
+                ctx.accounts.source_epoch.winner_count,
+            )?;
             ctx.accounts.source_epoch.phase = PHASE_CLOSED;
         }
 
@@ -1812,6 +1822,42 @@ pub enum ScratchpadError {
     FaucetDisabled,
 }
 
+fn register_position(
+    position: &mut UserPosition,
+    owner: Pubkey,
+    pool: Pubkey,
+    registry_page: u64,
+    registry_slot: u8,
+    bump: u8,
+) {
+    if position.owner == Pubkey::default() {
+        position.winnings = 0;
+    }
+    position.owner = owner;
+    position.pool = pool;
+    position.units = 0;
+    position.registry_page = registry_page;
+    position.registry_slot = registry_slot;
+    position.registered = true;
+    position.bump = bump;
+}
+
+fn require_winners_complete(winners_generated: u64, winner_count: u64) -> Result<()> {
+    require!(
+        winners_generated == winner_count,
+        ScratchpadError::WinnersIncomplete
+    );
+    Ok(())
+}
+
+fn require_winner_selection_open(phase: u8) -> Result<()> {
+    require!(
+        phase == PHASE_DRAWN || phase == PHASE_WITHDRAW,
+        ScratchpadError::WrongPhase
+    );
+    Ok(())
+}
+
 fn valid_tier(tier: u64) -> bool {
     tier == 1 || tier == 5 || tier == 10 || tier == 20 || tier == 100
 }
@@ -2333,4 +2379,43 @@ fn create_program_account<'info>(
         &[signer_seeds],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registering_existing_position_preserves_unpaid_winnings() {
+        let owner = Pubkey::new_unique();
+        let pool = Pubkey::new_unique();
+        let mut position = UserPosition {
+            owner,
+            pool,
+            units: 0,
+            winnings: 25,
+            registry_page: 0,
+            registry_slot: 0,
+            registered: false,
+            bump: 0,
+        };
+
+        register_position(&mut position, owner, pool, 2, 4, 9);
+
+        assert_eq!(position.winnings, 25);
+        assert!(position.registered);
+    }
+
+    #[test]
+    fn close_requires_all_winners_to_be_generated() {
+        assert!(require_winners_complete(2, 3).is_err());
+        assert!(require_winners_complete(3, 3).is_ok());
+    }
+
+    #[test]
+    fn winner_selection_can_finish_during_withdraw_phase() {
+        assert!(require_winner_selection_open(PHASE_DRAWN).is_ok());
+        assert!(require_winner_selection_open(PHASE_WITHDRAW).is_ok());
+        assert!(require_winner_selection_open(PHASE_CLOSED).is_err());
+    }
 }
