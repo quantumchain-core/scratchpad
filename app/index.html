@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Scratchpad — USDC Prize Savings</title>
+  <title>Scratchpad — Test USDC Prize Savings</title>
   <script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #10131d; color: #f5f6fa; }
@@ -28,7 +28,7 @@
 </head>
 <body>
   <h1>Scratchpad</h1>
-  <p class="muted">USDC prize savings on Solana. Complete the lock to withdraw all principal; early exit in LOCKED forfeits 10% to the prize pool.</p>
+  <p class="muted">Devnet-only Test USDC prize savings. These tokens have no real value. Complete the lock to withdraw all principal; early exit in LOCKED forfeits 10% to the prize pool.</p>
 
   <div class="panel row">
     <button id="connect">Connect Phantom</button>
@@ -49,7 +49,7 @@
       </select>
     </label>
     <label>Units
-      <input id="units" type="number" min="1" step="1" value="1">
+      <input id="units" type="number" min="1" step="1" value="2">
     </label>
     <button id="refresh" class="secondary">Refresh pool</button>
   </div>
@@ -67,6 +67,7 @@
   </div>
 
   <div class="panel row">
+    <button id="faucet" class="secondary">Get 100 Test USDC</button>
     <button id="deposit">Deposit units</button>
     <button id="scratch" class="secondary">Scratch card</button>
     <button id="withdraw" class="secondary">Withdraw</button>
@@ -84,7 +85,7 @@
   const { Connection, PublicKey, Transaction, TransactionInstruction, SystemProgram } = solanaWeb3;
   const config = new URLSearchParams(window.location.search);
   const PROGRAM_ID = new PublicKey(config.get("programId") || "2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE");
-  const USDC_MINT = new PublicKey(config.get("mint") || "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
+  const USDC_MINT = new PublicKey(config.get("mint") || "AFcPwQQHBCEbieFsLNqUJczD1tBsbzZCGn9jC5WBtMe9");
   const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
   const ASSOCIATED_TOKEN_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
   const SLOT_HASHES = new PublicKey("SysvarS1otHashes111111111111111111111111111");
@@ -248,7 +249,7 @@
     };
   }
   function asUsdc(amount) {
-    return `${(Number(amount) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC`;
+    return `${(Number(amount) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })} Test USDC`;
   }
   function updateView() {
     if (!current) return;
@@ -292,6 +293,25 @@
       data: new Uint8Array(),
     });
     return { ata, create };
+  }
+  async function doFaucet() {
+    await refresh();
+    const { ata, create } = await ensureUserAta();
+    const [mintAuthority] = PublicKey.findProgramAddressSync(
+      [enc.encode("mint_authority")],
+      PROGRAM_ID,
+    );
+    const ix = await instruction("faucet", [], [
+      meta(current.state),
+      meta(USDC_MINT, true),
+      meta(mintAuthority),
+      meta(ata, true),
+      meta(wallet.publicKey, true, true),
+      meta(TOKEN_PROGRAM),
+    ]);
+    await send(create ? [create, ix] : [ix]);
+    setStatus("100 Test USDC added to your wallet.");
+    await refresh();
   }
   async function doDeposit() {
     await refresh();
@@ -506,6 +526,7 @@
 
   ui("connect").addEventListener("click", () => run(connect));
   ui("refresh").addEventListener("click", () => run(refresh));
+  ui("faucet").addEventListener("click", () => run(doFaucet));
   ui("deposit").addEventListener("click", () => run(doDeposit));
   ui("scratch").addEventListener("click", () => run(doScratch));
   ui("withdraw").addEventListener("click", () => run(doWithdraw));

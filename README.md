@@ -19,7 +19,7 @@ frontend build step. Product and account design is documented in
 - Each pool has its own USDC deposit and prize token accounts.
 - Each unit creates one entry; deposits from one user are assigned a
   contiguous entry range when the deposit window closes.
-- Development timings are 120 seconds to deposit, 180 seconds locked, and 120
+- Devnet demo timings are 60 seconds to deposit, 30 seconds locked, and 120
   seconds to withdraw. Mainnet timing constants are documented in
   [`STRUCTURE.md`](STRUCTURE.md).
 - Minimum epoch size is 2 entries and 1 unique wallet in the development
@@ -35,87 +35,121 @@ frontend build step. Product and account design is documented in
 
 ## Toolchain and tests
 
-Install Rust, Solana CLI/SBF tools (1.18.26), Anchor CLI 0.30.1, and Node.js
-20+ first. Anchor's IDL build needs the matching nightly for span metadata:
+For local development, install Rust, Solana CLI/SBF tools 1.18.26, Anchor CLI
+0.30.1, and Node.js 20+. Anchor's IDL build needs the matching nightly for
+span metadata:
 
 ```sh
 rustup toolchain install nightly-2024-06-15 --profile minimal
 npm install
 RUSTUP_TOOLCHAIN=nightly-2024-06-15 anchor build
 solana-keygen new # Create ~/.config/solana/id.json if you do not have one
-RUSTUP_TOOLCHAIN=nightly-2024-06-15 anchor test
+RUSTUP_TOOLCHAIN=nightly-2024-06-15 anchor test -- --features local-testing
 ```
 
 `anchor test` uses a local validator and mock six-decimal USDC. The integration
 tests exercise a complete epoch cycle, below-minimum cancellation/refund,
 early-exit penalty routing, duplicate scratch rejection, and deposit rejection
 after the deposit phase. Tests wait for the configured development epoch
-timers.
+timers. The `local-testing` feature relaxes the upgrade-authority check only for
+the local validator; never deploy an artifact built with that feature.
+
+Devnet currently runs Agave 4.5.0 and requires SBPF v3. The 1.18.26 toolchain
+is for local tests only; do not deploy its artifact. For devnet, install the
+Agave 4.5.0 CLI and current stable Rust, then install and use its matching
+compiler:
+
+```sh
+rustup update stable
+cargo +stable install cargo-build-sbf@4.5.0 --locked
+cargo-build-sbf --arch v3 \
+  --manifest-path programs/scratchpad/Cargo.toml \
+  --sbf-out-dir target/deploy
+```
 
 The project intentionally does not depend on `anchor-spl`; token account
 validation and classic SPL Token CPIs are implemented manually in the program.
 
-## Deploy and bootstrap on devnet
+## Live devnet demo
 
-This v1 build is for devnet only. Its development authority is a deterministic
-test key (`4zvwRjXUKGfvwnParsHAS3HuSVzV5cA4McphgmoCtajS`); its seed is public by
-design. Do not use it to secure valuable assets. Mainnet requires a multisig
-authority, Switchboard randomness, an audited mainnet build, and the yield
-integrations described below.
+The deployed demo is devnet-only and uses a custom six-decimal **Test USDC**
+mint with no real-world value. The mint authority is a program-derived address,
+so the frontend faucet can mint 100 Test USDC per click without exposing an
+operator key. The $1 / daily pool was initially seeded with 100 Test USDC; the
+current visitor epoch retains the remaining 40 Test USDC from that seed. Other
+pools are created for inspection but are not seeded.
 
-1. Configure a funded deployer wallet and devnet:
+| Resource | Address |
+| --- | --- |
+| Program | [2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE](https://explorer.solana.com/address/2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE?cluster=devnet) |
+| Test USDC mint (6 decimals) | [AFcPwQQHBCEbieFsLNqUJczD1tBsbzZCGn9jC5WBtMe9](https://explorer.solana.com/address/AFcPwQQHBCEbieFsLNqUJczD1tBsbzZCGn9jC5WBtMe9?cluster=devnet) |
+| Config | [EbZu5htxUKiJjV3fzPbCEw7gE9kETSneQkwqQF6c96uC](https://explorer.solana.com/address/EbZu5htxUKiJjV3fzPbCEw7gE9kETSneQkwqQF6c96uC?cluster=devnet) |
+| Demo pool ($1 / daily) | [2YvU9iAmihtWS2wyxRsNjczAsBxfkK6iB79rdMG9CUL2](https://explorer.solana.com/address/2YvU9iAmihtWS2wyxRsNjczAsBxfkK6iB79rdMG9CUL2?cluster=devnet) |
+| Epoch 0 (scripted walkthrough) | [AB6NsvbseN146iCpYwsde44LKp4pvteJZaR2GtFjvkFX](https://explorer.solana.com/address/AB6NsvbseN146iCpYwsde44LKp4pvteJZaR2GtFjvkFX?cluster=devnet) |
+| Epoch 1 (visitor demo) | [AyajC5271EbthkwuZ8nJ2RSTLr2Xin5WVSNttBFxsfDf](https://explorer.solana.com/address/AyajC5271EbthkwuZ8nJ2RSTLr2Xin5WVSNttBFxsfDf?cluster=devnet) |
 
-   ```sh
-   solana config set --url https://api.devnet.solana.com
-   solana airdrop 2
-   ```
+Deployment transaction:
+[3GfDnJk7YuyzG8LeGH6txa2J64G6atyFQkwy9QKeMVCsBkzK9LX3ZeA8Z2nGsHS1Eq96cYu2xn7AGqdMqUnGsTMv](https://explorer.solana.com/tx/3GfDnJk7YuyzG8LeGH6txa2J64G6atyFQkwy9QKeMVCsBkzK9LX3ZeA8Z2nGsHS1Eq96cYu2xn7AGqdMqUnGsTMv?cluster=devnet).
 
-2. Ensure `target/deploy/scratchpad-keypair.json` exists. If it does not, create
-   one, sync the program address, and rebuild:
+### Deploy and bootstrap (operator)
 
-   ```sh
-   solana-keygen new -o target/deploy/scratchpad-keypair.json
-   anchor keys sync
-   anchor build
-   ```
+The fresh authority keypair is generated locally and stored under ignored
+`target/`. Never commit or share its JSON file. Initialization verifies that
+the signer matches the deployed program's upgrade authority; no deterministic
+or public seeded authority is used. Use the Agave 4.5.0 CLI for deployment and
+confirm `solana --version` reports 4.5.0.
 
-   After syncing, use the resulting program address in the frontend URL below.
+```sh
+# Use the Agave 4.5.0 CLI in PATH and include Cargo-installed tools.
+export PATH="$HOME/.cargo/bin:$PATH"
+solana --version # Must report 4.5.0
+# For a new workspace only; never overwrite an existing deployment authority:
+# solana-keygen new -o target/devnet-authority-live-2026-12-22.json
+solana config set --url https://api.devnet.solana.com \
+  --keypair target/devnet-authority-live-2026-12-22.json
+solana config get # Confirm the RPC URL is api.devnet.solana.com
+solana airdrop 2 --url https://api.devnet.solana.com
+RUSTUP_TOOLCHAIN=nightly-2024-06-15 anchor build
+cargo-build-sbf --arch v3 \
+  --manifest-path programs/scratchpad/Cargo.toml \
+  --sbf-out-dir target/deploy
+solana program deploy target/deploy/scratchpad.so \
+  --program-id target/deploy/scratchpad-keypair.json \
+  --keypair target/devnet-authority-live-2026-12-22.json \
+  --url https://api.devnet.solana.com --use-tpu-client
+npm run bootstrap:devnet
+```
 
-3. Deploy the program:
+The v3 build must be the final build before deployment; `anchor build` is run
+here to generate the IDL, then the explicit v3 build is used for deployment.
+The bootstrap creates a custom Test USDC mint, initializes global config,
+creates all 20 pools with separate deposit/prize vaults, and seeds the first
+demo epoch. The standard devnet airdrop may be rate-limited; retry later or use
+a funded devnet wallet. Do not use mainnet RPC or funds.
 
-   ```sh
-   anchor deploy --provider.cluster devnet
-   ```
+### Try the demo with Phantom
 
-4. Bootstrap global state and all 20 pools. The script creates separate
-   caller-funded classic SPL token vault accounts owned by each Pool PDA. It
-   uses the devnet USDC mint by default; override it only if the program was
-   initialized for a different six-decimal mint:
-
-   ```sh
-   npm run bootstrap:devnet
-   # Optional:
-   USDC_MINT=<six-decimal-devnet-mint> npm run bootstrap:devnet
-   ```
-
-5. Serve the static page locally:
+1. Install Phantom and switch its network to **Devnet**.
+2. Serve the static frontend from the repository root:
 
    ```sh
    python3 -m http.server 8080
    ```
 
-   Open `http://localhost:8080/app/` in a browser with Phantom set to Devnet.
-   If the program address or mint differs from the defaults, pass them as URL
-   parameters:
+3. Open `http://localhost:8080/app/` and connect Phantom.
+4. Choose **$1 / Daily** and leave units at 2; the devnet minimum is two
+   entries. Click **Get 100 Test USDC** and approve the transaction. The active
+   epoch has a short deposit timer; if it expires before you deposit, use
+   **Advance pool** to progress the empty epoch and start the next one.
+5. Click **Deposit units**. After the 60-second deposit timer, use **Advance
+   pool** to close the deposit window and assign entries. Wait the 30-second
+   lock, then advance the pool to draw and generate winners (advance again if
+   needed).
+6. Click **Scratch card**, then **Withdraw**. These tokens are test tokens only
+   and cannot be redeemed or transferred to mainnet.
 
-   ```text
-   http://localhost:8080/app/?programId=<deployed-program-id>&mint=<usdc-mint>
-   ```
-
-   For GitHub Pages, publish the repository and visit
-   `https://<owner>.github.io/<repository>/app/` with the same optional
-   parameters. Users need an account for the configured USDC mint and enough
-   USDC to deposit.
+The deposit timer is intentionally short. If it expires before you deposit,
+use **Advance pool** to progress the empty epoch and start the next one.
 
 ## V1 boundaries
 
@@ -124,7 +158,7 @@ integrations described below.
 - Devnet `fund_prize(amount)` is the manual yield simulator and sponsor-funding
   path. Kamino, Marginfi, the 5% lending buffer, and the 10% treasury yield fee
   are not integrated; the contract includes a marked Kamino TODO.
-- The frontend exposes deposit, pool status, scratch, withdraw, refund, and a
-  permissionless epoch-advance button. Pool initialization is performed by
-  the bootstrap script.
+- The frontend exposes Phantom connection, a 100-token devnet faucet, deposit,
+  pool status, scratch, withdraw, refund, and a permissionless epoch-advance
+  button. Pool initialization is performed by the bootstrap script.
 - This software is unaudited and is not suitable for mainnet funds.
