@@ -79,7 +79,12 @@ operator key. The $1 / daily pool was initially seeded with 100 Test USDC; the
 current visitor epoch retains the remaining 40 Test USDC from that seed. Other
 pools are created for inspection but are not seeded.
 
-**Live frontend:** [https://quantumchain-core.github.io/scratchpad/](https://quantumchain-core.github.io/scratchpad/)
+**Live frontend:** [https://quantumchain-core.github.io/scratchpad/app/](https://quantumchain-core.github.io/scratchpad/app/)
+
+GitHub Pages currently publishes the `main` branch root, so the static app is
+served under `/app/`. The Pages Actions workflow uploads `app/` as a site-root
+artifact if the repository Pages source is switched to **GitHub Actions** in
+Settings → Pages.
 
 | Resource | Address |
 | --- | --- |
@@ -147,7 +152,7 @@ only once against a fresh epoch 0; the live epoch 0 has already been consumed.
 1. Install Phantom and switch its network to **Devnet**.
 2. Get a small amount of devnet SOL for transaction fees from the
    [Solana Devnet faucet](https://faucet.solana.com/). Faucet limits may apply.
-3. Open the [live demo](https://quantumchain-core.github.io/scratchpad/) and
+3. Open the [live demo](https://quantumchain-core.github.io/scratchpad/app/) and
    connect Phantom. If GitHub Pages is unavailable, serve `app/` locally:
 
    ```sh
