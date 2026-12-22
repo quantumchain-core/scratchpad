@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "test": "mocha -t 900000 -r ts-node/register tests/scratchpad.ts",
-    "bootstrap:devnet": "ts-node scripts/bootstrap-devnet.ts"
+    "bootstrap:devnet": "ts-node scripts/bootstrap-devnet.ts",
+    "demo:devnet": "ts-node scripts/demo-devnet.ts"
   },
   "devDependencies": {
     "@coral-xyz/anchor": "0.30.1",

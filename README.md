@@ -56,8 +56,8 @@ the local validator; never deploy an artifact built with that feature.
 
 Devnet currently runs Agave 4.5.0 and requires SBPF v3. The 1.18.26 toolchain
 is for local tests only; do not deploy its artifact. For devnet, install the
-Agave 4.5.0 CLI and current stable Rust, then install and use its matching
-compiler:
+[Agave 4.5.0 CLI](https://github.com/anza-xyz/agave/releases/tag/v4.5.0) and
+current stable Rust, then install and use its matching compiler:
 
 ```sh
 rustup update stable
@@ -127,6 +127,18 @@ creates all 20 pools with separate deposit/prize vaults, and seeds the first
 demo epoch. The standard devnet airdrop may be rate-limited; retry later or use
 a funded devnet wallet. Do not use mainnet RPC or funds.
 
+### Scripted end-to-end verification
+
+```sh
+npm run demo:devnet
+```
+
+This uses an ignored local signer, requests 100 Test USDC from the on-chain
+faucet, deposits two $1 units, closes and assigns the epoch, draws, scratches
+both entries, and verifies withdrawal of principal plus prize. The verified
+live run returned 62 Test USDC: 2 principal plus a 60 Test USDC prize. It runs
+only once against a fresh epoch 0; the live epoch 0 has already been consumed.
+
 ### Try the demo with Phantom
 
 1. Install Phantom and switch its network to **Devnet**.
@@ -138,9 +150,7 @@ a funded devnet wallet. Do not use mainnet RPC or funds.
 
 3. Open `http://localhost:8080/app/` and connect Phantom.
 4. Choose **$1 / Daily** and leave units at 2; the devnet minimum is two
-   entries. Click **Get 100 Test USDC** and approve the transaction. The active
-   epoch has a short deposit timer; if it expires before you deposit, use
-   **Advance pool** to progress the empty epoch and start the next one.
+   entries. Click **Get 100 Test USDC** and approve the transaction.
 5. Click **Deposit units**. After the 60-second deposit timer, use **Advance
    pool** to close the deposit window and assign entries. Wait the 30-second
    lock, then advance the pool to draw and generate winners (advance again if
@@ -148,8 +158,9 @@ a funded devnet wallet. Do not use mainnet RPC or funds.
 6. Click **Scratch card**, then **Withdraw**. These tokens are test tokens only
    and cannot be redeemed or transferred to mainnet.
 
-The deposit timer is intentionally short. If it expires before you deposit,
-use **Advance pool** to progress the empty epoch and start the next one.
+The deposit window is intentionally short. If it expires with no entries,
+press **Advance pool** once to extend it, again after the extension to cancel
+the empty epoch, and once more to open the next epoch.
 
 ## V1 boundaries
 
