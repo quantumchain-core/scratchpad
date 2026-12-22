@@ -13,7 +13,7 @@ const LOCK_DURATIONS: [i64; 4] = [60, 420, 1800, 21600];
 // Max reward as % of prize pool, by lock type
 const PRIZE_CAP_BPS: [u64; 4] = [50, 200, 1000, 5000];
 // Max reward as % of user's own principal, by lock type. Kills 1-lamport hack.
-const PRINCIPAL_CAP_BPS: [u64; 4] = [100, 500, 2000, 10000];
+const PRINCIPAL_CAP_BPS: [u64; 4] = [50, 200, 500, 2000];
 
 #[program]
 pub mod scratchpad {
@@ -39,7 +39,7 @@ pub mod scratchpad {
         p.pool_id = pool_id;
         p.total_deposits = 0;
         p.prize_balance = 0;
-        p.invested_amount = 0; // Kamino me gaya hua principal, baad me use hoga
+        p.invested_amount = 0;
         p.bump = ctx.bumps.pool;
         let v = &mut ctx.accounts.prize_vault;
         v.pool = ctx.accounts.pool.key();
@@ -52,7 +52,6 @@ pub mod scratchpad {
         require!(lock_type < 4, ErrorCode::InvalidLock);
         let now = Clock::get()?.unix_timestamp;
 
-        // Principal sirf pool account me. Prize vault ko deposit touch nahi karta.
         system_program::transfer(
             CpiContext::new(
                 ctx.accounts.system_program.key(),
@@ -72,8 +71,8 @@ pub mod scratchpad {
             u.lock_type = lock_type;
             u.bump = ctx.bumps.user_account;
             u.last_scratch = now;
+            u.pending_slot = 0;
         }
-        // Har lock ka alag user account hai (seed me lock_type), upgrade trick band.
         u.principal = u.principal.checked_add(amount).ok_or(ErrorCode::Overflow)?;
         u.lock_end = now.checked_add(LOCK_DURATIONS[lock_type as usize]).ok_or(ErrorCode::Overflow)?;
 
@@ -87,7 +86,6 @@ pub mod scratchpad {
         require!(yield_amount > 0, ErrorCode::InvalidAmount);
         require!(ctx.accounts.authority.key() == AUTHORITY, ErrorCode::Unauthorized);
 
-        // 90% prize vault me asal SOL. 10% treasury authority ke paas rehta hai.
         let prize = yield_amount.checked_mul(90).ok_or(ErrorCode::Overflow)? / 100;
         let treasury = yield_amount - prize;
 
@@ -108,21 +106,53 @@ pub mod scratchpad {
         Ok(())
     }
 
-    pub fn scratch(ctx: Context<Scratch>, lock_type: u8) -> Result<()> {
+    // Step 1: sirf request. Future slot store hota hai jis ka hash abhi exist nahi.
+    // Simulation me reward nazar nahi ayega, grinding band.
+    pub fn request_scratch(ctx: Context<Scratch>, lock_type: u8) -> Result<()> {
         require!(lock_type < 4, ErrorCode::InvalidLock);
-        let now = Clock::get()?.unix_timestamp;
-        let u = &ctx.accounts.user_account;
+        let clock = Clock::get()?;
+        let now = clock.unix_timestamp;
+        let u = &mut ctx.accounts.user_account;
         require!(u.principal > 0, ErrorCode::NoDeposit);
+        require!(u.pending_slot == 0, ErrorCode::ScratchPending);
         require!(now >= u.last_scratch + SCRATCH_INTERVAL, ErrorCode::ScratchTooEarly);
         require!(now <= u.lock_end + SCRATCH_INTERVAL, ErrorCode::LockExpired);
+        u.last_scratch = now;
+        u.pending_slot = clock.slot + 10;
+        msg!("Scratch requested, reveal after slot {}", u.pending_slot);
+        Ok(())
+    }
 
-        // Randomness: recent slot hash. Timestamp/slot se calculate nahi hota,
-        // tx sign karte waqt execution slot ka hash maloom nahi hota.
-        // Mainnet par Switchboard randomness is se behtar hai.
-        let slot_hashes = ctx.accounts.slot_hashes.try_borrow_data()?;
-        require!(slot_hashes.len() >= 48, ErrorCode::InvalidRandomness);
-        let mut seed = [0u8; 32];
-        seed.copy_from_slice(&slot_hashes[16..48]);
+    // Step 2: usi future slot ke hash se result. Reveal na karo to scratch zaya.
+    pub fn reveal_scratch(ctx: Context<Scratch>, lock_type: u8) -> Result<()> {
+        require!(lock_type < 4, ErrorCode::InvalidLock);
+        let clock = Clock::get()?;
+        let target = ctx.accounts.user_account.pending_slot;
+        require!(target > 0, ErrorCode::NoPendingScratch);
+        require!(clock.slot > target, ErrorCode::RevealTooEarly);
+        require!(clock.slot <= target + 400, ErrorCode::RevealExpired);
+        require!(ctx.accounts.user_account.principal > 0, ErrorCode::NoDeposit);
+
+        let data = ctx.accounts.slot_hashes.try_borrow_data()?;
+        require!(data.len() >= 8, ErrorCode::InvalidRandomness);
+        let count = u64::from_le_bytes(data[0..8].try_into().unwrap()) as usize;
+        let mut found: Option<[u8; 32]> = None;
+        for i in 0..count {
+            let off = 8 + i * 40;
+            if off + 40 > data.len() { break; }
+            let slot = u64::from_le_bytes(data[off..off + 8].try_into().unwrap());
+            if slot == target {
+                let mut h = [0u8; 32];
+                h.copy_from_slice(&data[off + 8..off + 40]);
+                found = Some(h);
+                break;
+            }
+        }
+        let seed = found.ok_or(ErrorCode::InvalidRandomness)?;
+        drop(data);
+
+        ctx.accounts.user_account.pending_slot = 0;
+
         let owner_bytes = ctx.accounts.owner.key().to_bytes();
         let mut rand_input: u64 = 0;
         for i in 0..8 {
@@ -132,27 +162,23 @@ pub mod scratchpad {
         rand_input = rand_input.wrapping_add(ctx.accounts.state.total_scratches.wrapping_mul(0x9E3779B97F4A7C15));
         let rand = rand_input % 100;
 
-        ctx.accounts.user_account.last_scratch = now;
-
-        // Cap dono taraf se: prize pool ka % AND apne principal ka %
         let prize_cap = ctx.accounts.pool.prize_balance
             .checked_mul(PRIZE_CAP_BPS[lock_type as usize]).ok_or(ErrorCode::Overflow)? / 10000;
         let principal_cap = ctx.accounts.user_account.principal
             .checked_mul(PRINCIPAL_CAP_BPS[lock_type as usize]).ok_or(ErrorCode::Overflow)? / 10000;
         let cap = prize_cap.min(principal_cap);
 
-        let mut reward: u64 = 0;
+        // Hybrid: aksar chota, kabhi bara. Vault khali ho to reward zero.
+        let mut reward: u64 = cap / 100;
         if rand >= 99 { reward = cap; }
         else if rand >= 90 { reward = cap / 2; }
         else if rand >= 70 { reward = cap / 10; }
-        else if rand >= 40 { reward = cap / 100; } // chota guaranteed-ish win aksar
 
         if reward > ctx.accounts.pool.prize_balance {
             reward = ctx.accounts.pool.prize_balance;
         }
 
         if reward > 0 {
-            // Reward SIRF prize vault se. Pool (principal) account touch nahi hota.
             **ctx.accounts.prize_vault.to_account_info().try_borrow_mut_lamports()? -= reward;
             **ctx.accounts.owner.to_account_info().try_borrow_mut_lamports()? += reward;
             ctx.accounts.pool.prize_balance -= reward;
@@ -165,19 +191,22 @@ pub mod scratchpad {
 
     pub fn withdraw(ctx: Context<Withdraw>, lock_type: u8) -> Result<()> {
         require!(lock_type < 4, ErrorCode::InvalidLock);
+        // TODO mainnet: require!(Clock::get()?.unix_timestamp >= ctx.accounts.user_account.lock_end, ErrorCode::LockNotEnded);
         let amount = ctx.accounts.user_account.principal;
         require!(amount > 0, ErrorCode::NoDeposit);
-        // Principal sirf owner ko, koi arbitrary recipient nahi.
         **ctx.accounts.pool.to_account_info().try_borrow_mut_lamports()? -= amount;
         **ctx.accounts.owner.to_account_info().try_borrow_mut_lamports()? += amount;
         ctx.accounts.pool.total_deposits -= amount;
         ctx.accounts.state.total_deposits -= amount;
         ctx.accounts.user_account.principal = 0;
         ctx.accounts.user_account.lock_end = 0;
+        ctx.accounts.user_account.pending_slot = 0;
         msg!("Withdraw principal {}", amount);
         Ok(())
     }
-        pub fn fund_prize(ctx: Context<FundPrize>, amount: u64) -> Result<()> {
+
+    // Sponsor koi bhi prize vault fund kar sakta hai, authority zaroori nahi.
+    pub fn fund_prize(ctx: Context<FundPrize>, amount: u64) -> Result<()> {
         require!(amount > 0, ErrorCode::InvalidAmount);
         system_program::transfer(
             CpiContext::new(
@@ -225,7 +254,7 @@ pub struct Deposit<'info> {
     pub state: Account<'info, State>,
     #[account(mut, seeds = [b"pool3", pool.tier.to_le_bytes().as_ref(), &[pool.pool_id]], bump = pool.bump)]
     pub pool: Account<'info, Pool>,
-    #[account(init_if_needed, payer = owner, space = 8 + 32 + 32 + 8 + 8 + 1 + 8 + 8 + 8 + 1, seeds = [b"user3", owner.key().as_ref(), pool.key().as_ref(), &[lock_type]], bump)]
+    #[account(init_if_needed, payer = owner, space = 8 + 32 + 32 + 8 + 8 + 1 + 8 + 8 + 8 + 8 + 1, seeds = [b"user4", owner.key().as_ref(), pool.key().as_ref(), &[lock_type]], bump)]
     pub user_account: Account<'info, UserAccount>,
     #[account(mut)]
     pub owner: Signer<'info>,
@@ -254,7 +283,7 @@ pub struct Scratch<'info> {
     pub pool: Account<'info, Pool>,
     #[account(mut, seeds = [b"prize", pool.key().as_ref()], bump = prize_vault.bump)]
     pub prize_vault: Account<'info, PrizeVault>,
-    #[account(mut, seeds = [b"user3", owner.key().as_ref(), pool.key().as_ref(), &[lock_type]], bump = user_account.bump, has_one = owner)]
+    #[account(mut, seeds = [b"user4", owner.key().as_ref(), pool.key().as_ref(), &[lock_type]], bump = user_account.bump, has_one = owner)]
     pub user_account: Account<'info, UserAccount>,
     #[account(mut)]
     pub owner: Signer<'info>,
@@ -270,11 +299,12 @@ pub struct Withdraw<'info> {
     pub state: Account<'info, State>,
     #[account(mut, seeds = [b"pool3", pool.tier.to_le_bytes().as_ref(), &[pool.pool_id]], bump = pool.bump)]
     pub pool: Account<'info, Pool>,
-    #[account(mut, seeds = [b"user3", owner.key().as_ref(), pool.key().as_ref(), &[lock_type]], bump = user_account.bump, has_one = owner)]
+    #[account(mut, seeds = [b"user4", owner.key().as_ref(), pool.key().as_ref(), &[lock_type]], bump = user_account.bump, has_one = owner)]
     pub user_account: Account<'info, UserAccount>,
     #[account(mut)]
     pub owner: Signer<'info>,
 }
+
 #[derive(Accounts)]
 pub struct FundPrize<'info> {
     #[account(mut, seeds = [b"pool3", pool.tier.to_le_bytes().as_ref(), &[pool.pool_id]], bump = pool.bump)]
@@ -321,6 +351,7 @@ pub struct UserAccount {
     pub lock_end: i64,
     pub last_scratch: i64,
     pub rewards_won: u64,
+    pub pending_slot: u64,
     pub bump: u8,
 }
 
@@ -346,4 +377,12 @@ pub enum ErrorCode {
     Overflow,
     #[msg("Randomness unavailable")]
     InvalidRandomness,
+    #[msg("Scratch already pending")]
+    ScratchPending,
+    #[msg("No pending scratch")]
+    NoPendingScratch,
+    #[msg("Reveal too early")]
+    RevealTooEarly,
+    #[msg("Reveal expired, scratch wasted")]
+    RevealExpired,
 }
