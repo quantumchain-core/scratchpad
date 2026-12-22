@@ -1,5 +1,5 @@
-describe("Scratchpad v3 secure", () => {
-  it("monthly + prize vault + 1 lamport hack fails", async function () {
+describe("Scratchpad v4 commit-reveal", () => {
+  it("monthly + hack fail + fund_prize", async function () {
     this.timeout(180000);
     const programId = new web3.PublicKey("F1wTHvVKfsS14HMCiUreLSYt3n9e1xZkMkKWR2xsaxYc");
     const wallet = pg.wallet.publicKey;
@@ -19,16 +19,16 @@ describe("Scratchpad v3 secure", () => {
       console.log(name, "tx:", sig);
       return sig;
     }
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
     const [state] = web3.PublicKey.findProgramAddressSync([Buffer.from("state3")], programId);
     const tierBuf = Buffer.alloc(8);
     tierBuf.writeBigUInt64LE(BigInt(5));
     const [pool] = web3.PublicKey.findProgramAddressSync([Buffer.from("pool3"), tierBuf, Buffer.from([0])], programId);
     const [prizeVault] = web3.PublicKey.findProgramAddressSync([Buffer.from("prize"), pool.toBuffer()], programId);
-    const [userMonthly] = web3.PublicKey.findProgramAddressSync([Buffer.from("user3"), wallet.toBuffer(), pool.toBuffer(), Buffer.from([2])], programId);
-    const [userYearly] = web3.PublicKey.findProgramAddressSync([Buffer.from("user3"), wallet.toBuffer(), pool.toBuffer(), Buffer.from([3])], programId);
-    console.log("State3:", state.toString());
-    console.log("Pool3:", pool.toString());
+    const [userMonthly] = web3.PublicKey.findProgramAddressSync([Buffer.from("user4"), wallet.toBuffer(), pool.toBuffer(), Buffer.from([2])], programId);
+    const [userYearly] = web3.PublicKey.findProgramAddressSync([Buffer.from("user4"), wallet.toBuffer(), pool.toBuffer(), Buffer.from([3])], programId);
+    console.log("Pool:", pool.toString());
     console.log("PrizeVault:", prizeVault.toString());
 
     const sys = { pubkey: web3.SystemProgram.programId, isSigner: false, isWritable: false };
@@ -36,50 +36,47 @@ describe("Scratchpad v3 secure", () => {
     const st = { pubkey: state, isSigner: false, isWritable: true };
     const pl = { pubkey: pool, isSigner: false, isWritable: true };
     const pv = { pubkey: prizeVault, isSigner: false, isWritable: true };
+    const sh = { pubkey: SLOT_HASHES, isSigner: false, isWritable: false };
+    const um = { pubkey: userMonthly, isSigner: false, isWritable: true };
+    const uy = { pubkey: userYearly, isSigner: false, isWritable: true };
 
-    try {
-      await send("initialize", await disc("initialize"), [st, me, sys]);
-    } catch (e) { console.log("initialize skip"); }
+    // Monthly deposit 0.1 SOL lock 2, aur 1 lamport yearly hack lock 3
+    await send("deposit_monthly", Buffer.concat([await disc("deposit"), u64(100000000), Buffer.from([2])]), [st, pl, um, me, sys]);
+    await send("deposit_1lamport_yearly", Buffer.concat([await disc("deposit"), u64(1), Buffer.from([3])]), [st, pl, uy, me, sys]);
 
-    try {
-      await send("create_pool", Buffer.concat([await disc("create_pool"), u64(5), Buffer.from([0])]), [st, pl, pv, me, sys]);
-    } catch (e) { console.log("create_pool skip"); }
-
-    // Monthly deposit 0.1 SOL, lock 2
-    await send("deposit_monthly", Buffer.concat([await disc("deposit"), u64(100000000), Buffer.from([2])]),
-      [st, pl, { pubkey: userMonthly, isSigner: false, isWritable: true }, me, sys]);
-
-    // HACK TRY: 1 lamport yearly, lock 3, alag account
-    await send("deposit_1lamport_yearly", Buffer.concat([await disc("deposit"), u64(1), Buffer.from([3])]),
-      [st, pl, { pubkey: userYearly, isSigner: false, isWritable: true }, me, sys]);
-
-    // Harvest 0.05, 90% prize vault me jayega
-    await send("harvest_yield", Buffer.concat([await disc("harvest_yield"), u64(50000000)]), [st, pl, pv, me, sys]);
+    // Sponsor test: fund_prize 0.01 SOL, authority check nahi hai is me
+    await send("fund_prize", Buffer.concat([await disc("fund_prize"), u64(10000000)]), [pl, pv, me, sys]);
     console.log("Prize vault balance:", await pg.connection.getBalance(prizeVault));
-    console.log("Pool balance:", await pg.connection.getBalance(pool));
 
-    console.log("Waiting 65s...");
-    await new Promise(r => setTimeout(r, 65000));
+    console.log("Waiting 65s for scratch interval...");
+    await sleep(65000);
 
+    // Monthly: request, phir reveal
+    await send("request_monthly", Buffer.concat([await disc("request_scratch"), Buffer.from([2])]), [st, pl, pv, um, me, sh]);
+
+    // Double request fail hona chahiye
+    try {
+      await send("request_again_should_fail", Buffer.concat([await disc("request_scratch"), Buffer.from([2])]), [st, pl, pv, um, me, sh]);
+      console.log("ERROR: double request pass ho gaya!");
+    } catch (e) { console.log("Double request correctly blocked"); }
+
+    console.log("Waiting 7s for reveal slot...");
+    await sleep(7000);
     let before = await pg.connection.getBalance(wallet);
-    await send("scratch_monthly", Buffer.concat([await disc("scratch"), Buffer.from([2])]),
-      [st, pl, pv, { pubkey: userMonthly, isSigner: false, isWritable: true }, me,
-       { pubkey: SLOT_HASHES, isSigner: false, isWritable: false }]);
-    console.log("Monthly reward approx:", (await pg.connection.getBalance(wallet)) - before);
+    await send("reveal_monthly", Buffer.concat([await disc("reveal_scratch"), Buffer.from([2])]), [st, pl, pv, um, me, sh]);
+    console.log("Monthly reward approx (fee minus):", (await pg.connection.getBalance(wallet)) - before);
 
+    // Hack: 1 lamport yearly, reward 0 hona chahiye
+    await send("request_hack", Buffer.concat([await disc("request_scratch"), Buffer.from([3])]), [st, pl, pv, uy, me, sh]);
+    await sleep(7000);
     before = await pg.connection.getBalance(wallet);
-    await send("scratch_1lamport_hack", Buffer.concat([await disc("scratch"), Buffer.from([3])]),
-      [st, pl, pv, { pubkey: userYearly, isSigner: false, isWritable: true }, me,
-       { pubkey: SLOT_HASHES, isSigner: false, isWritable: false }]);
-    const hackReward = (await pg.connection.getBalance(wallet)) - before;
-    console.log("Hack reward approx (fee minus, 0 ya negative hona chahiye):", hackReward);
+    await send("reveal_hack", Buffer.concat([await disc("reveal_scratch"), Buffer.from([3])]), [st, pl, pv, uy, me, sh]);
+    console.log("Hack reward approx (sirf fee negative hona chahiye):", (await pg.connection.getBalance(wallet)) - before);
 
-    await send("withdraw_monthly", Buffer.concat([await disc("withdraw"), Buffer.from([2])]),
-      [st, pl, { pubkey: userMonthly, isSigner: false, isWritable: true }, me]);
-    await send("withdraw_yearly", Buffer.concat([await disc("withdraw"), Buffer.from([3])]),
-      [st, pl, { pubkey: userYearly, isSigner: false, isWritable: true }, me]);
+    await send("withdraw_monthly", Buffer.concat([await disc("withdraw"), Buffer.from([2])]), [st, pl, um, me]);
+    await send("withdraw_yearly", Buffer.concat([await disc("withdraw"), Buffer.from([3])]), [st, pl, uy, me]);
 
     console.log("Prize vault balance after:", await pg.connection.getBalance(prizeVault));
-    console.log("ALL V3 TESTS DONE");
+    console.log("ALL V4 TESTS DONE");
   });
 });
