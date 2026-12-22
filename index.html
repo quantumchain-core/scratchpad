@@ -8,9 +8,10 @@
 <p>Tier 5 Pool | Devnet | Rewards paid only from Prize Vault, never from deposits</p>
 <div class="card" id="card">🃏</div>
 <div id="status"></div>
+<div id="state" style="margin:12px;font-size:16px"></div>
 <button onclick="connect()">Connect Phantom</button><br>
 <input id="amount" type="number" value="0.01" step="0.01" min="0.001" style="width:90px"> SOL
-<select id="lock">
+<select id="lock" onchange="refreshState()">
   <option value="0">Daily Lock</option>
   <option value="1">Weekly Lock</option>
   <option value="2" selected>Monthly Lock</option>
@@ -34,6 +35,7 @@ async function connect(){
   const r=await window.solana.connect(); wallet=r.publicKey;
   log("Connected: "+wallet.toString());
   log("Balance: "+(await conn.getBalance(wallet))/1e9+" SOL");
+  refreshState();
 }
 async function disc(name){
   const h=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("global:"+name));
@@ -49,6 +51,36 @@ async function sendIx(name,data,keys){
   log(name+" confirmed ✅");
   return signature;
 }
+async function refreshState(){
+  if(!wallet)return;
+  try{
+    const lockType=parseInt(document.getElementById("lock").value);
+    const enc=new TextEncoder();
+    const [pool]=PublicKey.findProgramAddressSync([enc.encode("pool3"),u64(5),new Uint8Array([0])],programId);
+    const [user]=PublicKey.findProgramAddressSync([enc.encode("user4"),wallet.toBuffer(),pool.toBuffer(),new Uint8Array([lockType])],programId);
+    const poolInfo=await conn.getAccountInfo(pool);
+    const userInfo=await conn.getAccountInfo(user);
+    let prize=0, principal=0, lockEnd=0, lastScratch=0, pending=0n;
+    if(poolInfo){
+      const d=new DataView(poolInfo.data.buffer,poolInfo.data.byteOffset);
+      prize=Number(d.getBigUint64(25,true))/1e9;
+    }
+    if(userInfo){
+      const d=new DataView(userInfo.data.buffer,userInfo.data.byteOffset);
+      principal=Number(d.getBigUint64(72,true))/1e9;
+      lockEnd=Number(d.getBigInt64(89,true));
+      lastScratch=Number(d.getBigInt64(97,true));
+      pending=d.getBigUint64(113,true);
+    }
+    const now=Math.floor(Date.now()/1000);
+    const nextScratch=Math.max(0,lastScratch+60-now);
+    document.getElementById("state").textContent=
+      "Prize Pool: "+prize.toFixed(4)+" SOL | Your Principal: "+principal.toFixed(4)+
+      " SOL | Next Scratch: "+(principal===0?"deposit first":nextScratch===0?"ready 🎟️":nextScratch+"s")+
+      (pending>0n?" | Reveal pending":"");
+  }catch(e){log("state error: "+e.message);}
+}
+setInterval(refreshState,5000);
 async function act(name){
   if(busy){log("Wait, previous action still running...");return;}
   if(!wallet){await connect(); if(!wallet)return;}
@@ -101,6 +133,7 @@ async function act(name){
     }
     log("Balance: "+(await conn.getBalance(wallet))/1e9+" SOL");
   }catch(e){log(name+" error: "+e.message);status("Error: "+e.message);}
+  refreshState();
   busy=false;
 }
 </script></body></html>
