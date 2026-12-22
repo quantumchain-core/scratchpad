@@ -79,6 +79,8 @@ operator key. The $1 / daily pool was initially seeded with 100 Test USDC; the
 current visitor epoch retains the remaining 40 Test USDC from that seed. Other
 pools are created for inspection but are not seeded.
 
+**Live frontend:** [https://quantumchain-core.github.io/scratchpad/](https://quantumchain-core.github.io/scratchpad/)
+
 | Resource | Address |
 | --- | --- |
 | Program | [2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE](https://explorer.solana.com/address/2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE?cluster=devnet) |
@@ -86,7 +88,8 @@ pools are created for inspection but are not seeded.
 | Config | [EbZu5htxUKiJjV3fzPbCEw7gE9kETSneQkwqQF6c96uC](https://explorer.solana.com/address/EbZu5htxUKiJjV3fzPbCEw7gE9kETSneQkwqQF6c96uC?cluster=devnet) |
 | Demo pool ($1 / daily) | [2YvU9iAmihtWS2wyxRsNjczAsBxfkK6iB79rdMG9CUL2](https://explorer.solana.com/address/2YvU9iAmihtWS2wyxRsNjczAsBxfkK6iB79rdMG9CUL2?cluster=devnet) |
 | Epoch 0 (scripted walkthrough) | [AB6NsvbseN146iCpYwsde44LKp4pvteJZaR2GtFjvkFX](https://explorer.solana.com/address/AB6NsvbseN146iCpYwsde44LKp4pvteJZaR2GtFjvkFX?cluster=devnet) |
-| Epoch 1 (visitor demo) | [AyajC5271EbthkwuZ8nJ2RSTLr2Xin5WVSNttBFxsfDf](https://explorer.solana.com/address/AyajC5271EbthkwuZ8nJ2RSTLr2Xin5WVSNttBFxsfDf?cluster=devnet) |
+| Epoch 1 (empty epoch, cancelled by crank) | [AyajC5271EbthkwuZ8nJ2RSTLr2Xin5WVSNttBFxsfDf](https://explorer.solana.com/address/AyajC5271EbthkwuZ8nJ2RSTLr2Xin5WVSNttBFxsfDf?cluster=devnet) |
+| Epoch 2 (current visitor demo) | [J8aVPZGwvnpJaQJot3DDipLHAcr5mEs3WWCBRkEYCerp](https://explorer.solana.com/address/J8aVPZGwvnpJaQJot3DDipLHAcr5mEs3WWCBRkEYCerp?cluster=devnet) |
 
 Deployment transaction:
 [3GfDnJk7YuyzG8LeGH6txa2J64G6atyFQkwy9QKeMVCsBkzK9LX3ZeA8Z2nGsHS1Eq96cYu2xn7AGqdMqUnGsTMv](https://explorer.solana.com/tx/3GfDnJk7YuyzG8LeGH6txa2J64G6atyFQkwy9QKeMVCsBkzK9LX3ZeA8Z2nGsHS1Eq96cYu2xn7AGqdMqUnGsTMv?cluster=devnet).
@@ -144,25 +147,54 @@ only once against a fresh epoch 0; the live epoch 0 has already been consumed.
 1. Install Phantom and switch its network to **Devnet**.
 2. Get a small amount of devnet SOL for transaction fees from the
    [Solana Devnet faucet](https://faucet.solana.com/). Faucet limits may apply.
-3. Serve the static frontend from the repository root:
+3. Open the [live demo](https://quantumchain-core.github.io/scratchpad/) and
+   connect Phantom. If GitHub Pages is unavailable, serve `app/` locally:
 
    ```sh
-   python3 -m http.server 8080
+   python3 -m http.server 8080 --directory app
    ```
 
-4. Open `http://localhost:8080/app/` and connect Phantom.
-5. Choose **$1 / Daily** and leave units at 2; the devnet minimum is two
+   Then open `http://localhost:8080/`.
+4. Choose **$1 / Daily** and leave units at 2; the devnet minimum is two
    entries. Click **Get 100 Test USDC** and approve the transaction.
-6. Click **Deposit units**. After the 60-second deposit timer, use **Advance
+5. Click **Deposit units**. After the 60-second deposit timer, use **Advance
    pool** to close the deposit window and assign entries. Wait the 30-second
    lock, then advance the pool to draw and generate winners (advance again if
    needed).
-7. Click **Scratch card**, then **Withdraw**. These tokens are test tokens only
+6. Click **Scratch card**, then **Withdraw**. These tokens are test tokens only
    and cannot be redeemed or transferred to mainnet.
 
 The deposit window is intentionally short. If it expires with no entries,
 press **Advance pool** once to extend it, again after the extension to cancel
 the empty epoch, and once more to open the next epoch.
+
+### Scheduled demo crank
+
+The `Devnet demo crank` GitHub Actions workflow checks the $1 / Daily pool
+every five minutes and submits due permissionless lifecycle instructions in
+order. It is bounded to 12 transactions per run and re-reads on-chain state
+after each one. The workflow requires a separate, low-balance devnet-only
+signer; never use the program upgrade authority or any mainnet key.
+
+To enable automation, create a repository Actions secret named
+`DEVNET_CRANK_KEYPAIR_JSON` containing the dedicated crank wallet's JSON
+secret-key byte array. The operator can add it in
+**Settings → Secrets and variables → Actions** or run
+`gh secret set DEVNET_CRANK_KEYPAIR_JSON -R quantumchain-core/scratchpad < target/devnet-crank-wallet.json`
+from a trusted local checkout. Do not paste the key into chat, workflow logs,
+or source control. The local wallet file is ignored under `target/`; this
+change does not upload it. The workflow skips with a warning until the secret
+is configured and the wallet has enough devnet SOL for transaction fees and
+account rent.
+
+GitHub Actions' five-minute schedule is slower than the deployed 60/30/120
+second devnet windows. The crank can therefore advance a phase several minutes
+late; it cannot guarantee a visitor will catch a complete cycle in real time.
+The existing **Advance pool** button is the fastest visitor path. For a fully
+scheduled demo, the smallest on-chain timing change would be a devnet-only
+redeploy with substantially longer windows (for example 10-minute deposit,
+5-minute lock, and 10-minute withdrawal). Do not change mainnet timing
+constants to accommodate the demo.
 
 ## V1 boundaries
 

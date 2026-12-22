@@ -16,7 +16,9 @@ split. These integrations are not part of v1.
 
 ## Pool and epoch accounts
 
-- `State`, PDA seeds `["state"]`: hardcoded devnet authority and USDC mint.
+- `State`, PDA seeds `["state"]`: configured authority and USDC mint. On
+  deployment, initialization verifies the signer's authority against the
+  program's upgrade authority; there is no hardcoded devnet key.
 - `Pool`, PDA seeds `["pool", tier, lock_type]`: tier and lock identifiers,
   active epoch number, prize balance, deposit/prize token vault addresses,
   active position registry count, and rollover cursor.
@@ -59,8 +61,8 @@ the stored vault addresses and recheck token mint and authority.
 | CANCELLED | 5 | Principal refunds remain claimable without expiry |
 | CLOSED | 6 | Withdrawal period ended; next epoch rollover starts |
 
-Development epochs use 120-second deposit, 180-second lock, and 120-second
-withdrawal windows. Mainnet durations are:
+Devnet epochs use 60-second deposit, 30-second lock, and 120-second withdrawal
+windows. Mainnet durations are:
 
 | Lock | Deposit | Lock | Withdrawal |
 |---|---:|---:|---:|
@@ -112,13 +114,14 @@ Devnet draws use the SlotHashes sysvar. Mainnet draws are intended to use
 Switchboard verifiable randomness. Vault token accounts must match the
 configured USDC mint and be owned by the Pool PDA. Pool-signed token CPIs use
 the pool's tier and lock seeds. Amount calculations use checked arithmetic.
-The devnet authority is a deterministic development key and must be replaced
-with a multisig before mainnet deployment; never use the development authority
-for valuable assets.
+The devnet program was initialized with its deployment upgrade authority.
+Never use that authority as a crank signer or expose it to automation; scheduled
+cranking must use a separate, low-balance devnet-only wallet.
 
 ## Instructions
 
-- `initialize(usdc_mint)` — initialize global state; hardcoded authority only.
+- `initialize(usdc_mint)` — initialize global state; the signer must be the
+  deployed program's upgrade authority (except in local-testing builds).
 - `create_pool(tier, lock_type)` — create pool vaults and epoch zero.
 - `deposit(units)` — deposit exact tier-priced USDC in the deposit phase.
 - `close_deposit_window()` — permissionless minimum check / extension crank.

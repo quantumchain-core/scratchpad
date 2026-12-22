@@ -5,7 +5,8 @@
   "scripts": {
     "test": "mocha -t 900000 -r ts-node/register tests/scratchpad.ts",
     "bootstrap:devnet": "ts-node scripts/bootstrap-devnet.ts",
-    "demo:devnet": "ts-node scripts/demo-devnet.ts"
+    "demo:devnet": "ts-node scripts/demo-devnet.ts",
+    "crank:devnet": "ts-node scripts/crank-devnet.ts"
   },
   "devDependencies": {
     "@coral-xyz/anchor": "0.30.1",

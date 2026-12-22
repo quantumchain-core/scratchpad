@@ -1,0 +1,33 @@
+name: Devnet demo crank
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devnet-demo-crank
+  cancel-in-progress: false
+
+jobs:
+  crank:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Crank due devnet pool actions
+        env:
+          DEVNET_CRANK_KEYPAIR_JSON: ${{ secrets.DEVNET_CRANK_KEYPAIR_JSON }}
+        run: |
+          if [ -z "$DEVNET_CRANK_KEYPAIR_JSON" ]; then
+            echo "::warning::Set the DEVNET_CRANK_KEYPAIR_JSON Actions secret to enable the scheduled crank."
+            exit 0
+          fi
+          npm run crank:devnet
