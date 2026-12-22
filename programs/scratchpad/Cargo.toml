@@ -11,6 +11,7 @@ name = "scratchpad"
 [features]
 default = ["devnet"]
 devnet = []
+local-testing = []
 cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []

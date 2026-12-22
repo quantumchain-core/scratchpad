@@ -1,4 +1,6 @@
 use anchor_lang::prelude::*;
+#[cfg(not(feature = "local-testing"))]
+use anchor_lang::solana_program::bpf_loader_upgradeable;
 use anchor_lang::solana_program::{
     hash::hashv,
     instruction::{AccountMeta, Instruction},
@@ -10,7 +12,6 @@ use anchor_lang::system_program;
 
 declare_id!("2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE");
 
-const DEV_AUTHORITY: Pubkey = pubkey!("4zvwRjXUKGfvwnParsHAS3HuSVzV5cA4McphgmoCtajS");
 const TOKEN_PROGRAM_ID: Pubkey = pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const SLOT_HASHES_ID: Pubkey = pubkey!("SysvarS1otHashes111111111111111111111111111");
 const TOKEN_ACCOUNT_SIZE: usize = 165;
@@ -18,6 +19,7 @@ const REGISTRY_CAPACITY: usize = 16;
 const WINNER_BATCH_SIZE: usize = 20;
 const SCRATCH_BATCH_SIZE: usize = 20;
 const USDC_DECIMALS: u32 = 6;
+const FAUCET_AMOUNT: u64 = 100_000_000;
 
 const PHASE_DEPOSIT: u8 = 0;
 const PHASE_EXTENDED: u8 = 1;
@@ -41,11 +43,11 @@ pub mod scratchpad {
     use super::*;
 
     pub fn initialize(ctx: Context<Initialize>, usdc_mint: Pubkey) -> Result<()> {
-        require_keys_eq!(
-            ctx.accounts.authority.key(),
-            DEV_AUTHORITY,
-            ScratchpadError::Unauthorized
-        );
+        validate_upgrade_authority(
+            &ctx.accounts.program_data.to_account_info(),
+            ctx.program_id,
+            &ctx.accounts.authority.key(),
+        )?;
         require_keys_eq!(
             ctx.accounts.usdc_mint.key(),
             usdc_mint,
@@ -60,12 +62,38 @@ pub mod scratchpad {
         Ok(())
     }
 
-    pub fn create_pool(ctx: Context<CreatePool>, tier: u64, lock_type: u8) -> Result<()> {
+    pub fn faucet(ctx: Context<Faucet>) -> Result<()> {
+        require!(cfg!(feature = "devnet"), ScratchpadError::FaucetDisabled);
         require_keys_eq!(
-            ctx.accounts.authority.key(),
-            DEV_AUTHORITY,
-            ScratchpadError::Unauthorized
+            ctx.accounts.state.usdc_mint,
+            ctx.accounts.usdc_mint.key(),
+            ScratchpadError::InvalidMint
         );
+        validate_mint(&ctx.accounts.usdc_mint.to_account_info())?;
+        validate_mint_authority(
+            &ctx.accounts.usdc_mint.to_account_info(),
+            ctx.accounts.mint_authority.key(),
+        )?;
+        validate_token_account(
+            &ctx.accounts.user_tokens.to_account_info(),
+            &ctx.accounts.state.usdc_mint,
+            &ctx.accounts.owner.key(),
+        )?;
+
+        let bump = [ctx.bumps.mint_authority];
+        let signer_seeds: &[&[u8]] = &[b"mint_authority", &bump];
+        mint_tokens(
+            &ctx.accounts.usdc_mint.to_account_info(),
+            &ctx.accounts.user_tokens.to_account_info(),
+            &ctx.accounts.mint_authority.to_account_info(),
+            &ctx.accounts.token_program.to_account_info(),
+            FAUCET_AMOUNT,
+            &[signer_seeds],
+        )?;
+        Ok(())
+    }
+
+    pub fn create_pool(ctx: Context<CreatePool>, tier: u64, lock_type: u8) -> Result<()> {
         require!(valid_tier(tier), ScratchpadError::InvalidTier);
         require!(lock_type < 4, ScratchpadError::InvalidLock);
         require_keys_eq!(
@@ -1318,9 +1346,30 @@ pub struct Initialize<'info> {
     pub state: Account<'info, State>,
     #[account(mut)]
     pub authority: Signer<'info>,
+    /// CHECK: The upgradeable-loader ProgramData account is validated in the instruction.
+    pub program_data: UncheckedAccount<'info>,
     /// CHECK: The mint's owner and decimals are checked in the instruction.
     pub usdc_mint: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct Faucet<'info> {
+    #[account(seeds = [b"state"], bump = state.bump, has_one = usdc_mint)]
+    pub state: Account<'info, State>,
+    /// CHECK: The mint's owner and decimals are checked in the instruction.
+    #[account(mut)]
+    pub usdc_mint: UncheckedAccount<'info>,
+    /// CHECK: This PDA is validated and signs the mint CPI.
+    #[account(seeds = [b"mint_authority"], bump)]
+    pub mint_authority: UncheckedAccount<'info>,
+    /// CHECK: Mint, owner, and token program are validated in the instruction.
+    #[account(mut)]
+    pub user_tokens: UncheckedAccount<'info>,
+    pub owner: Signer<'info>,
+    /// CHECK: Address is constrained to the classic SPL Token program.
+    #[account(address = TOKEN_PROGRAM_ID)]
+    pub token_program: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1759,6 +1808,8 @@ pub enum ScratchpadError {
     YieldIntegrationUnavailable,
     #[msg("Mainnet Switchboard randomness is not integrated in v1")]
     SwitchboardUnavailable,
+    #[msg("The test-token faucet is only available in devnet builds")]
+    FaucetDisabled,
 }
 
 fn valid_tier(tier: u64) -> bool {
@@ -1775,7 +1826,7 @@ fn deposit_duration(lock_type: u8) -> Result<i64> {
     require!(lock_type < 4, ScratchpadError::InvalidLock);
     #[cfg(feature = "devnet")]
     {
-        Ok(120)
+        Ok(60)
     }
     #[cfg(not(feature = "devnet"))]
     {
@@ -1792,7 +1843,7 @@ fn epoch_durations(lock_type: u8) -> Result<(i64, i64, i64)> {
     require!(lock_type < 4, ScratchpadError::InvalidLock);
     #[cfg(feature = "devnet")]
     {
-        Ok((120, 180, 120))
+        Ok((60, 30, 120))
     }
     #[cfg(not(feature = "devnet"))]
     {
@@ -1866,6 +1917,71 @@ fn validate_mint(mint: &AccountInfo) -> Result<()> {
     Ok(())
 }
 
+fn validate_upgrade_authority(
+    program_data: &AccountInfo,
+    program_id: &Pubkey,
+    authority: &Pubkey,
+) -> Result<()> {
+    #[cfg(feature = "local-testing")]
+    {
+        let _ = (program_data, program_id, authority);
+        Ok(())
+    }
+    #[cfg(not(feature = "local-testing"))]
+    {
+        let (expected_program_data, _) =
+            Pubkey::find_program_address(&[program_id.as_ref()], &bpf_loader_upgradeable::id());
+        require_keys_eq!(
+            *program_data.key,
+            expected_program_data,
+            ScratchpadError::Unauthorized
+        );
+        require_keys_eq!(
+            *program_data.owner,
+            bpf_loader_upgradeable::id(),
+            ScratchpadError::Unauthorized
+        );
+        let data = program_data.try_borrow_data()?;
+        require!(
+            data.len() >= 45
+                && u32::from_le_bytes(
+                    data[0..4]
+                        .try_into()
+                        .map_err(|_| error!(ScratchpadError::Unauthorized))?,
+                ) == 3
+                && data[12] == 1,
+            ScratchpadError::Unauthorized
+        );
+        let upgrade_authority = Pubkey::new_from_array(
+            data[13..45]
+                .try_into()
+                .map_err(|_| error!(ScratchpadError::Unauthorized))?,
+        );
+        require_keys_eq!(upgrade_authority, *authority, ScratchpadError::Unauthorized);
+        Ok(())
+    }
+}
+
+fn validate_mint_authority(mint: &AccountInfo, authority: Pubkey) -> Result<()> {
+    let data = mint.try_borrow_data()?;
+    require!(
+        data.len() == 82
+            && u32::from_le_bytes(
+                data[0..4]
+                    .try_into()
+                    .map_err(|_| error!(ScratchpadError::InvalidMint))?,
+            ) == 1,
+        ScratchpadError::InvalidMint
+    );
+    let mint_authority = Pubkey::new_from_array(
+        data[4..36]
+            .try_into()
+            .map_err(|_| error!(ScratchpadError::InvalidMint))?,
+    );
+    require_keys_eq!(mint_authority, authority, ScratchpadError::InvalidMint);
+    Ok(())
+}
+
 fn validate_token_account(account: &AccountInfo, mint: &Pubkey, authority: &Pubkey) -> Result<u64> {
     require_keys_eq!(
         *account.owner,
@@ -1928,6 +2044,39 @@ fn transfer_user_tokens<'info>(
             authority.clone(),
             token_program.clone(),
         ],
+    )?;
+    Ok(())
+}
+
+fn mint_tokens<'info>(
+    mint: &AccountInfo<'info>,
+    destination: &AccountInfo<'info>,
+    authority: &AccountInfo<'info>,
+    token_program: &AccountInfo<'info>,
+    amount: u64,
+    signer_seeds: &[&[&[u8]]],
+) -> Result<()> {
+    let mut data = Vec::with_capacity(9);
+    data.push(7);
+    data.extend_from_slice(&amount.to_le_bytes());
+    let instruction = Instruction {
+        program_id: TOKEN_PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(*mint.key, false),
+            AccountMeta::new(*destination.key, false),
+            AccountMeta::new_readonly(*authority.key, true),
+        ],
+        data,
+    };
+    invoke_signed(
+        &instruction,
+        &[
+            mint.clone(),
+            destination.clone(),
+            authority.clone(),
+            token_program.clone(),
+        ],
+        signer_seeds,
     )?;
     Ok(())
 }

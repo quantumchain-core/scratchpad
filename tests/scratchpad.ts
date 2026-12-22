@@ -7,17 +7,14 @@ import {
   createMint,
   getAccount,
   getOrCreateAssociatedTokenAccount,
-  mintTo,
 } from "@solana/spl-token";
 import {
   Keypair,
   PublicKey,
   SYSVAR_SLOT_HASHES_PUBKEY,
   SystemProgram,
-  LAMPORTS_PER_SOL,
 } from "@solana/web3.js";
 
-const DEV_AUTHORITY = Keypair.fromSeed(Buffer.alloc(32));
 const TOKEN_DECIMALS = 6;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -53,6 +50,7 @@ interface ScratchpadClient {
   programId: PublicKey;
   methods: {
     initialize(mint: PublicKey): MethodBuilder;
+    faucet(): MethodBuilder;
     createPool(tier: anchor.BN, lockType: number): MethodBuilder;
     deposit(units: anchor.BN): MethodBuilder;
     fundPrize(amount: anchor.BN): MethodBuilder;
@@ -80,23 +78,21 @@ describe("Scratchpad epoch lifecycle", function () {
   const PROGRAM_ID = program.programId;
   const payer = (provider.wallet as anchor.Wallet & { payer: Keypair }).payer;
   const owner = provider.wallet.publicKey;
+  const [programData] = PublicKey.findProgramAddressSync(
+    [PROGRAM_ID.toBuffer()],
+    new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"),
+  );
   let mint: PublicKey;
   let userTokens: PublicKey;
   let state: PublicKey;
+  let mintAuthority: PublicKey;
 
   before(async () => {
-    const signature = await provider.connection.requestAirdrop(
-      DEV_AUTHORITY.publicKey,
-      20 * LAMPORTS_PER_SOL,
+    [mintAuthority] = PublicKey.findProgramAddressSync(
+      [Buffer.from("mint_authority")],
+      program.programId,
     );
-    await provider.connection.confirmTransaction(signature, "confirmed");
-    mint = await createMint(
-      provider.connection,
-      payer,
-      owner,
-      null,
-      TOKEN_DECIMALS,
-    );
+    mint = await createMint(provider.connection, payer, mintAuthority, null, TOKEN_DECIMALS);
     const userAccount = await getOrCreateAssociatedTokenAccount(
       provider.connection,
       payer,
@@ -104,14 +100,6 @@ describe("Scratchpad epoch lifecycle", function () {
       owner,
     );
     userTokens = userAccount.address;
-    await mintTo(
-      provider.connection,
-      payer,
-      mint,
-      userTokens,
-      payer,
-      2_000_000_000,
-    );
     [state] = PublicKey.findProgramAddressSync(
       [Buffer.from("state")],
       PROGRAM_ID,
@@ -120,12 +108,23 @@ describe("Scratchpad epoch lifecycle", function () {
       .initialize(mint)
       .accounts({
         state,
-        authority: DEV_AUTHORITY.publicKey,
+        authority: owner,
+        programData,
         usdcMint: mint,
         systemProgram: SystemProgram.programId,
       })
-      .signers([DEV_AUTHORITY])
       .rpc();
+    const faucetAccounts = {
+      state,
+      usdcMint: mint,
+      mintAuthority,
+      userTokens,
+      owner,
+      tokenProgram: TOKEN_PROGRAM_ID,
+    };
+    for (let i = 0; i < 20; i++) {
+      await program.methods.faucet().accounts(faucetAccounts).rpc();
+    }
   });
 
   async function createPool(tier: number, lockType = 0) {
@@ -158,12 +157,11 @@ describe("Scratchpad epoch lifecycle", function () {
         epoch,
         depositVault,
         prizeVault,
-        authority: DEV_AUTHORITY.publicKey,
+        authority: owner,
         usdcMint: mint,
         tokenProgram: TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
-      .signers([DEV_AUTHORITY])
       .rpc();
     return {
       pool,
@@ -240,7 +238,7 @@ describe("Scratchpad epoch lifecycle", function () {
   }
 
   async function closeDepositAndAssign(poolInfo: Awaited<ReturnType<typeof createPool>>) {
-    await sleep(125_000);
+    await sleep(65_000);
     await program.methods
       .closeDepositWindow()
       .accounts({
@@ -262,6 +260,23 @@ describe("Scratchpad epoch lifecycle", function () {
       .remainingAccounts([{ pubkey: userEpoch, isWritable: true, isSigner: false }])
       .rpc();
   }
+
+  it("mints exactly 100 Test USDC per faucet call", async () => {
+    const before = await getAccount(provider.connection, userTokens);
+    await program.methods
+      .faucet()
+      .accounts({
+        state,
+        usdcMint: mint,
+        mintAuthority,
+        userTokens,
+        owner,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .rpc();
+    const after = await getAccount(provider.connection, userTokens);
+    assert.equal(after.amount - before.amount, 100_000_000n);
+  });
 
   async function generateWinners(epochKey: PublicKey) {
     for (;;) {
@@ -315,7 +330,7 @@ describe("Scratchpad epoch lifecycle", function () {
       assert.match(String(error), /WrongPhase|phase/i);
     }
     assert.isTrue(rejected, "deposit after the deposit phase must fail");
-    await sleep(185_000);
+    await sleep(35_000);
     await program.methods
       .draw()
       .accounts({
@@ -389,12 +404,12 @@ describe("Scratchpad epoch lifecycle", function () {
     const poolInfo = await createPool(5);
     const { position, userEpoch } = await deposit(poolInfo, 1);
     const before = (await getAccount(provider.connection, userTokens)).amount;
-    await sleep(125_000);
+    await sleep(65_000);
     await program.methods
       .closeDepositWindow()
       .accounts({ pool: poolInfo.pool, epoch: poolInfo.epoch, crank: owner })
       .rpc();
-    await sleep(65_000);
+    await sleep(35_000);
     await program.methods
       .closeDepositWindow()
       .accounts({ pool: poolInfo.pool, epoch: poolInfo.epoch, crank: owner })

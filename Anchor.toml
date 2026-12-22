@@ -5,6 +5,9 @@ skip-lint = false
 [programs.localnet]
 scratchpad = "2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE"
 
+[programs.devnet]
+scratchpad = "2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE"
+
 [provider]
 cluster = "Localnet"
 wallet = "~/.config/solana/id.json"
