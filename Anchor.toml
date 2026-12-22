@@ -1,0 +1,13 @@
+[features]
+seeds = true
+skip-lint = false
+
+[programs.localnet]
+scratchpad = "2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE"
+
+[provider]
+cluster = "Localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "npm test"
