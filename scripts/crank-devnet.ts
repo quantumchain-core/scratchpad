@@ -15,6 +15,7 @@ const DEVNET_RPC_URL = "https://api.devnet.solana.com";
 const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 const PROGRAM_ID = new PublicKey("2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE");
 const POOL_ID = new PublicKey("2YvU9iAmihtWS2wyxRsNjczAsBxfkK6iB79rdMG9CUL2");
+const CRANK_SIGNER_ID = new PublicKey("HZJu39FvK1c3bibth3GC9qgygkggsS7fiMrQfmXM1fvY");
 const SLOT_HASHES_ID = new PublicKey("SysvarS1otHashes111111111111111111111111111");
 const REGISTRY_CAPACITY = 16n;
 const WINNER_BATCH_SIZE = 20;
@@ -228,6 +229,11 @@ async function main(): Promise<void> {
   }
 
   const signer = await crankSigner();
+  if (!signer.publicKey.equals(CRANK_SIGNER_ID)) {
+    throw new Error(
+      `Configured signer must be the dedicated devnet crank wallet ${CRANK_SIGNER_ID.toBase58()}.`,
+    );
+  }
   console.log(`Devnet crank signer: ${signer.publicKey.toBase58()}`);
 
   for (let action = 0; action < MAX_ACTIONS_PER_RUN; action++) {

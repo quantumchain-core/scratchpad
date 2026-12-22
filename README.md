@@ -180,6 +180,8 @@ every five minutes and submits due permissionless lifecycle instructions in
 order. It is bounded to 12 transactions per run and re-reads on-chain state
 after each one. The workflow requires a separate, low-balance devnet-only
 signer; never use the program upgrade authority or any mainnet key.
+The script is pinned to crank wallet
+`HZJu39FvK1c3bibth3GC9qgygkggsS7fiMrQfmXM1fvY` and refuses any other signer.
 
 To enable automation, create a repository Actions secret named
 `DEVNET_CRANK_KEYPAIR_JSON` containing the dedicated crank wallet's JSON
@@ -190,7 +192,7 @@ from a trusted local checkout. Do not paste the key into chat, workflow logs,
 or source control. The local wallet file is ignored under `target/`; this
 change does not upload it. The workflow skips with a warning until the secret
 is configured and the wallet has enough devnet SOL for transaction fees and
-account rent.
+account rent. A mismatched secret fails closed without signing.
 
 GitHub Actions' five-minute schedule is slower than the deployed 60/30/120
 second devnet windows. The crank can therefore advance a phase several minutes
