@@ -3,103 +3,649 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Scratchpad — Test USDC Prize Savings</title>
+  <meta name="theme-color" content="#101522">
+  <title>Scratchpad — Play the Devnet Prize Pool</title>
   <script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
   <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #10131d; color: #f5f6fa; }
-    body { max-width: 860px; margin: 0 auto; padding: 28px 18px 56px; }
-    h1 { margin-bottom: 4px; }
-    .muted { color: #aab1c5; }
-    .panel { background: #1a2030; border: 1px solid #30394f; border-radius: 12px; padding: 18px; margin: 16px 0; }
-    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-    label { display: grid; gap: 6px; color: #cbd1e1; }
-    button, select, input { font: inherit; border-radius: 8px; padding: 10px 12px; }
-    button { border: 0; background: #8d5cf6; color: white; font-weight: 650; cursor: pointer; }
-    button.secondary { background: #35415a; }
-    button:disabled { opacity: .5; cursor: wait; }
-    select, input { color: #f5f6fa; border: 1px solid #46516a; background: #111725; }
-    #status { min-height: 1.5em; overflow-wrap: anywhere; }
-    #log { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; color: #cbd1e1; }
-    .card { font-size: 2rem; min-height: 2.5rem; }
-    dl { display: grid; grid-template-columns: minmax(130px, 1fr) 2fr; gap: 8px 14px; }
-    dt { color: #aab1c5; } dd { margin: 0; overflow-wrap: anywhere; }
-    @media (max-width: 520px) { dl { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 8px; } }
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #101522;
+      color: #f7f8fc;
+      font-synthesis: none;
+      --panel: #191f2e;
+      --panel-raised: #20283a;
+      --line: #333d52;
+      --muted: #aab4c8;
+      --mint: #65e0bb;
+      --purple: #9272ff;
+      --gold: #f2c56b;
+      --danger: #ff9a91;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-width: 320px;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 14px 14px 60px;
+      background:
+        radial-gradient(ellipse at 82% 0%, rgba(116, 87, 220, .16), transparent 34rem),
+        #101522;
+    }
+    button, input { font: inherit; }
+    button {
+      min-height: 46px;
+      border: 0;
+      border-radius: 14px;
+      padding: 11px 16px;
+      color: #111623;
+      background: var(--mint);
+      font-weight: 780;
+      cursor: pointer;
+      transition: transform .16s ease, filter .16s ease, opacity .16s ease;
+    }
+    button:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
+    button:focus-visible, input:focus-visible, summary:focus-visible, canvas:focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 3px;
+    }
+    button:disabled { opacity: .48; cursor: not-allowed; transform: none; }
+    button.secondary { color: #f5f6fb; background: #354058; }
+    button.purple { color: white; background: linear-gradient(100deg, #8263f4, #a27aff); }
+    button.ghost { color: var(--muted); background: transparent; border: 1px solid var(--line); }
+    a { color: #b7a5ff; }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 2px 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      border-radius: 14px;
+      color: #101522;
+      background: linear-gradient(145deg, #76f0ca, #71c7ff);
+      font-size: 1.3rem;
+      font-weight: 950;
+    }
+    .brand-name { font-size: 1.12rem; font-weight: 850; letter-spacing: -.03em; }
+    .brand-caption { color: var(--muted); font-size: .73rem; }
+    .wallet-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+    .network-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid rgba(101, 224, 187, .35);
+      border-radius: 999px;
+      padding: 7px 10px;
+      color: #baf7e5;
+      background: rgba(31, 98, 79, .2);
+      font-size: .76rem;
+      font-weight: 760;
+      white-space: nowrap;
+    }
+    .network-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 12px var(--mint); }
+    .connect-button { min-height: 42px; padding: 9px 13px; border-radius: 12px; font-size: .88rem; }
+    .wallet-balance {
+      display: none;
+      margin: -8px 1px 14px;
+      color: var(--muted);
+      font-size: .84rem;
+      text-align: right;
+    }
+    .wallet-balance strong { color: white; }
+    main { display: grid; gap: 16px; }
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: linear-gradient(155deg, rgba(31, 39, 57, .98), rgba(24, 30, 45, .98));
+      box-shadow: 0 12px 35px rgba(0, 0, 0, .13);
+    }
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: 23px 20px 19px;
+      border-color: rgba(146, 114, 255, .34);
+      background:
+        radial-gradient(ellipse at 96% 3%, rgba(146, 114, 255, .25), transparent 20rem),
+        linear-gradient(145deg, #242344, #1a2030 68%);
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      width: 180px;
+      height: 180px;
+      right: -85px;
+      bottom: -115px;
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 50%;
+      box-shadow: 0 0 0 24px rgba(255,255,255,.025), 0 0 0 48px rgba(255,255,255,.02);
+      pointer-events: none;
+    }
+    .eyebrow {
+      color: #c4b8ff;
+      font-size: .73rem;
+      font-weight: 850;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    .prize-number {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin: 3px 0 0;
+      font-size: clamp(2.7rem, 11vw, 5.3rem);
+      font-weight: 900;
+      letter-spacing: -.075em;
+      line-height: 1.08;
+      font-variant-numeric: tabular-nums;
+    }
+    .prize-number small { color: #c0c6d5; font-size: clamp(.9rem, 3vw, 1.1rem); font-weight: 650; letter-spacing: -.01em; }
+    .hero-note { margin: 7px 0 0; color: var(--muted); font-size: .88rem; }
+    .no-prize {
+      display: inline-flex;
+      margin-top: 10px;
+      border: 1px solid rgba(242, 197, 107, .42);
+      border-radius: 12px;
+      padding: 8px 11px;
+      color: #ffe2a0;
+      background: rgba(133, 95, 26, .17);
+      font-size: .85rem;
+      font-weight: 780;
+    }
+    .hero-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+      margin-top: 19px;
+    }
+    .hero-stat {
+      min-height: 69px;
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 15px;
+      padding: 10px 12px;
+      background: rgba(9, 13, 23, .23);
+    }
+    .hero-stat span { display: block; color: var(--muted); font-size: .75rem; }
+    .hero-stat strong { display: block; margin-top: 3px; font-size: 1rem; }
+    .status-line { display: flex; align-items: center; gap: 8px; }
+    .status-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--mint); }
+    .status-dot.waiting { background: var(--gold); }
+    .status-dot.done { background: var(--mint); }
+    .status-dot.error { background: var(--danger); }
+    .section { padding: 19px; }
+    .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
+    h1, h2, h3, p { margin-top: 0; }
+    h2 { margin-bottom: 4px; font-size: 1.24rem; letter-spacing: -.035em; }
+    h3 { margin-bottom: 7px; font-size: 1rem; }
+    .section-subtitle { margin: 0; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+    .step-label {
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      width: 29px;
+      height: 29px;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      color: #d3c8ff;
+      font-size: .78rem;
+      font-weight: 850;
+    }
+    .price-label, .field-label { display: block; margin-bottom: 8px; color: #e6e9f1; font-size: .83rem; font-weight: 750; }
+    .price-chips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+    .price-chip {
+      min-height: 42px;
+      border: 1px solid #444d63;
+      border-radius: 12px;
+      padding: 8px 3px;
+      color: #e9eaf1;
+      background: #171d2b;
+      font-size: .88rem;
+      font-weight: 780;
+    }
+    .price-chip[aria-pressed="true"] { border-color: var(--mint); color: #b8ffe8; background: rgba(55, 142, 113, .22); box-shadow: inset 0 0 0 1px rgba(101,224,187,.24); }
+    .quantity-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 18px; }
+    .quantity-row .field-label { margin: 0; }
+    .stepper { display: flex; align-items: center; gap: 10px; }
+    .stepper button { width: 40px; min-height: 40px; padding: 0; border-radius: 12px; color: white; background: #364159; font-size: 1.2rem; }
+    .stepper output { min-width: 32px; text-align: center; font-size: 1.08rem; font-weight: 850; font-variant-numeric: tabular-nums; }
+    .ticket-preview { display: flex; align-items: center; gap: 8px; margin: 0 0 17px; color: #d8dced; font-size: .86rem; }
+    .ticket-preview-icons { display: flex; gap: 4px; }
+    .mini-ticket { display: inline-grid; place-items: center; min-width: 25px; height: 29px; border: 1px solid rgba(101,224,187,.36); border-radius: 7px; color: var(--mint); background: rgba(49, 126, 101, .2); font-size: .69rem; font-weight: 850; }
+    .ticket-preview-total { margin-left: auto; color: white; font-weight: 830; }
+    .lock-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .lock-card {
+      min-height: 86px;
+      border: 1px solid #3c465d;
+      border-radius: 15px;
+      padding: 11px;
+      color: #f4f5fa;
+      background: #171d2b;
+      text-align: left;
+    }
+    .lock-card[aria-pressed="true"] { border-color: var(--purple); background: rgba(104, 79, 181, .2); box-shadow: inset 0 0 0 1px rgba(146,114,255,.28); }
+    .lock-card strong { display: block; font-size: .94rem; }
+    .lock-card span { display: block; margin-top: 5px; color: var(--muted); font-size: .73rem; line-height: 1.35; }
+    .demo-timing { margin: 10px 0 0; color: #c5b9ff; font-size: .76rem; line-height: 1.4; }
+    .faucet-callout {
+      margin-top: 15px;
+      border: 1px solid rgba(101,224,187,.32);
+      border-radius: 15px;
+      padding: 13px;
+      background: rgba(34, 96, 77, .16);
+    }
+    .faucet-callout p { margin: 0 0 10px; color: #d2f7e9; font-size: .84rem; line-height: 1.45; }
+    .faucet-callout button { width: 100%; }
+    .buy-button { width: 100%; min-height: 55px; margin-top: 15px; border-radius: 16px; font-size: 1rem; }
+    .buy-hint { min-height: 1.3em; margin: 9px 0 0; color: var(--muted); font-size: .78rem; line-height: 1.4; }
+    .trust-row { display: grid; grid-template-columns: 1fr; gap: 9px; }
+    .trust-card { border: 1px solid var(--line); border-radius: 16px; padding: 13px; background: rgba(25,31,46,.78); }
+    .trust-card strong { display: block; margin-bottom: 4px; font-size: .84rem; }
+    .trust-card p { margin: 0; color: var(--muted); font-size: .77rem; line-height: 1.45; }
+    .ticket-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .ticket-card {
+      position: relative;
+      overflow: hidden;
+      min-height: 96px;
+      border: 1px dashed #5e6680;
+      border-radius: 15px;
+      padding: 12px;
+      background: linear-gradient(145deg, rgba(32,40,58,.92), rgba(23,29,43,.92));
+    }
+    .ticket-card::after { content: ""; position: absolute; top: 0; right: 0; width: 20px; height: 20px; border-bottom-left-radius: 12px; background: #101522; }
+    .ticket-card strong { display: block; font-size: .83rem; }
+    .ticket-card span { display: block; margin-top: 6px; color: var(--muted); font-size: .74rem; line-height: 1.35; }
+    .ticket-card.winner { border-style: solid; border-color: var(--gold); background: rgba(111, 81, 31, .19); }
+    .ticket-card.winner span { color: #ffe1a0; }
+    .ticket-card.no-win { border-style: solid; border-color: #445067; }
+    .empty-state { border: 1px dashed #46516a; border-radius: 16px; padding: 18px 14px; color: var(--muted); background: rgba(14,19,30,.25); font-size: .87rem; line-height: 1.5; text-align: center; }
+    .empty-state strong { display: block; margin-bottom: 4px; color: #f0f1f7; }
+    .scratch-zone { margin-top: 14px; }
+    .scratch-surface {
+      position: relative;
+      overflow: hidden;
+      min-height: 150px;
+      border: 1px solid rgba(242,197,107,.42);
+      border-radius: 18px;
+      background: linear-gradient(145deg, #242b3c, #1a2030);
+    }
+    .scratch-result {
+      display: grid;
+      place-content: center;
+      min-height: 150px;
+      padding: 18px;
+      text-align: center;
+    }
+    .scratch-result strong { display: block; margin-bottom: 6px; color: var(--gold); font-size: 1.28rem; }
+    .scratch-result p { margin: 0; color: var(--muted); font-size: .86rem; }
+    .scratch-result.win strong { color: #ffe197; }
+    .celebrate { animation: celebrate .7s ease-out both; }
+    .empty-state.winner { border-color: rgba(242,197,107,.55); background: rgba(111,81,31,.16); }
+    .empty-state.winner strong { color: #ffe197; }
+    @keyframes celebrate { 0% { transform: scale(.96); opacity: .55; } 60% { transform: scale(1.04); } 100% { transform: scale(1); opacity: 1; } }
+    #scratchCanvas { position: absolute; inset: 0; display: block; width: 100%; height: 150px; touch-action: none; cursor: crosshair; }
+    .scratch-controls { display: flex; gap: 9px; margin-top: 9px; }
+    .scratch-controls button { flex: 1; }
+    .scratch-help { margin: 9px 0 0; color: var(--muted); font-size: .76rem; text-align: center; }
+    .withdraw-summary { display: grid; gap: 9px; margin: 14px 0; }
+    .money-row { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: .88rem; }
+    .money-row strong { color: #f6f7fb; font-variant-numeric: tabular-nums; }
+    .money-row.total { border-top: 1px solid var(--line); padding-top: 11px; color: white; font-weight: 800; }
+    .money-row.total strong { color: var(--mint); font-size: 1.04rem; }
+    .early-warning { margin: 12px 0; border: 1px solid rgba(255,154,145,.4); border-radius: 14px; padding: 12px; color: #ffd3cf; background: rgba(122, 48, 47, .16); font-size: .82rem; line-height: 1.45; }
+    .withdraw-button { width: 100%; }
+    .refund-button { width: 100%; margin-top: 9px; }
+    .transaction-status {
+      position: sticky;
+      z-index: 4;
+      bottom: 10px;
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      border: 1px solid #434c62;
+      border-radius: 14px;
+      padding: 11px 13px;
+      color: #e6e9f1;
+      background: rgba(26,32,47,.97);
+      box-shadow: 0 8px 24px rgba(0,0,0,.25);
+      font-size: .82rem;
+      line-height: 1.4;
+    }
+    .transaction-status[data-state="approval"], .transaction-status[data-state="confirming"] { border-color: rgba(242,197,107,.55); }
+    .transaction-status[data-state="done"] { border-color: rgba(101,224,187,.5); }
+    .transaction-status[data-state="error"] { border-color: rgba(255,154,145,.5); }
+    .transaction-status strong { display: block; }
+    .activity-note { margin: 0; color: var(--muted); font-size: .84rem; line-height: 1.5; }
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .pool-stat { border-radius: 13px; padding: 11px; background: #141a27; }
+    .pool-stat span { display: block; color: var(--muted); font-size: .74rem; }
+    .pool-stat strong { display: block; margin-top: 4px; font-size: .96rem; }
+    details.advanced { margin-top: 2px; border: 1px solid #30394d; border-radius: 17px; background: rgba(24,30,44,.8); }
+    details.advanced summary { padding: 14px 16px; color: #d0d5e0; cursor: pointer; font-size: .86rem; font-weight: 760; }
+    .advanced-content { display: grid; gap: 10px; padding: 0 16px 16px; }
+    .advanced-content p { margin: 0; color: var(--muted); font-size: .78rem; line-height: 1.5; }
+    .advanced-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+    .advanced-buttons button { min-height: 40px; font-size: .8rem; }
+    .advanced-data { overflow-wrap: anywhere; color: #aab4c8; font: .72rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .advanced-error { overflow-wrap: anywhere; color: #ffc2bb; font: .72rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .footer-note { margin: 0; color: #838da3; font-size: .73rem; line-height: 1.55; text-align: center; }
+    dialog {
+      width: min(440px, calc(100% - 28px));
+      border: 1px solid #515a72;
+      border-radius: 20px;
+      padding: 21px;
+      color: #f7f8fc;
+      background: #20283a;
+      box-shadow: 0 25px 100px rgba(0,0,0,.65);
+    }
+    dialog::backdrop { background: rgba(4,7,13,.75); backdrop-filter: blur(4px); }
+    dialog p { color: var(--muted); font-size: .9rem; line-height: 1.5; }
+    .dialog-actions { display: flex; gap: 9px; margin-top: 17px; }
+    .dialog-actions button { flex: 1; }
+    .skeleton {
+      display: inline-block;
+      width: 8rem;
+      height: 1em;
+      border-radius: 6px;
+      background: linear-gradient(90deg, #333b4e 25%, #46516a 45%, #333b4e 65%);
+      background-size: 220% 100%;
+      animation: shimmer 1.4s ease infinite;
+    }
+    @keyframes shimmer { to { background-position: -220% 0; } }
+    [hidden] { display: none !important; }
+    @media (min-width: 700px) {
+      body { padding: 25px 22px 70px; }
+      .hero { padding: 30px 30px 23px; }
+      .section { padding: 24px; }
+      .hero-stats { grid-template-columns: repeat(4, 1fr); }
+      .trust-row { grid-template-columns: repeat(3, 1fr); }
+      .buy-layout { display: grid; grid-template-columns: 1fr .95fr; gap: 20px; align-items: start; }
+      .lock-grid { grid-template-columns: repeat(2, 1fr); }
+      .ticket-grid { grid-template-columns: repeat(4, 1fr); }
+      .withdraw-summary { max-width: 520px; }
+    }
+    @media (max-width: 420px) {
+      body { padding-right: 10px; padding-left: 10px; }
+      .brand-caption { display: none; }
+      .network-badge { padding: 7px 8px; font-size: .7rem; }
+      .connect-button { padding: 8px 10px; font-size: .8rem; }
+      .section { padding: 16px; }
+      .price-chip { font-size: .8rem; }
+      .ticket-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
   </style>
 </head>
 <body>
-  <h1>Scratchpad</h1>
-  <p class="muted">Devnet-only Test USDC prize savings. These tokens have no real value. Complete the lock to withdraw all principal; early exit in LOCKED forfeits 10% to the prize pool.</p>
+  <header class="topbar">
+    <div class="brand" aria-label="Scratchpad home">
+      <div class="brand-mark" aria-hidden="true">S</div>
+      <div>
+        <div class="brand-name">Scratchpad</div>
+        <div class="brand-caption">Save a little. See what you scratch.</div>
+      </div>
+    </div>
+    <div class="wallet-tools">
+      <span class="network-badge"><span class="network-dot" aria-hidden="true"></span>Devnet only</span>
+      <button id="connect" class="connect-button purple" type="button">Connect Phantom</button>
+    </div>
+  </header>
+  <div id="walletBalance" class="wallet-balance" aria-live="polite">Test USDC balance: <strong>Connect wallet</strong></div>
 
-  <div class="panel row">
-    <button id="connect">Connect Phantom</button>
-    <span id="wallet" class="muted">Wallet not connected</span>
-  </div>
+  <main>
+    <section class="panel hero" aria-labelledby="heroTitle">
+      <div class="eyebrow" id="heroTitle">Live prize pool · $1 Daily</div>
+      <div class="prize-number"><span id="prizeAmount"><span class="skeleton" aria-label="Loading prize pool"></span></span><small id="prizeCurrency" hidden>Test USDC</small></div>
+      <p class="hero-note">Test tokens have no cash value. The prize is funded by sponsors and pool activity, not promised yield.</p>
+      <div id="noPrizeMessage" class="no-prize" hidden>No prize yet · buying is paused for this plan</div>
+      <div class="hero-stats">
+        <div class="hero-stat">
+          <span>Round status</span>
+          <strong class="status-line"><i id="statusDot" class="status-dot" aria-hidden="true"></i><span id="poolStatus">Loading live pool…</span></strong>
+        </div>
+        <div class="hero-stat">
+          <span id="milestoneLabel">Next milestone</span>
+          <strong id="countdown">Checking live timing…</strong>
+        </div>
+        <div class="hero-stat">
+          <span>Tickets in this round</span>
+          <strong id="entryCount">—</strong>
+        </div>
+        <div class="hero-stat">
+          <span>Players</span>
+          <strong id="playerCount">—</strong>
+        </div>
+      </div>
+    </section>
 
-  <div class="panel row">
-    <label>Tier
-      <select id="tier">
-        <option value="1">$1</option><option value="5">$5</option><option value="10">$10</option>
-        <option value="20">$20</option><option value="100">$100</option>
-      </select>
-    </label>
-    <label>Lock
-      <select id="lock">
-        <option value="0">Daily</option><option value="1">Weekly</option>
-        <option value="2">Monthly</option><option value="3">Yearly</option>
-      </select>
-    </label>
-    <label>Units
-      <input id="units" type="number" min="1" step="1" value="2">
-    </label>
-    <button id="refresh" class="secondary">Refresh pool</button>
-  </div>
+    <section class="panel section" aria-labelledby="buyTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="buyTitle">Pick your tickets</h2>
+          <p class="section-subtitle">Choose a ticket price and how many you want.</p>
+        </div>
+        <span class="step-label" aria-hidden="true">1</span>
+      </div>
+      <div class="buy-layout">
+        <div>
+          <span class="price-label" id="priceLabel">Ticket price</span>
+          <div class="price-chips" role="group" aria-labelledby="priceLabel">
+            <button type="button" class="price-chip" data-tier="1" aria-pressed="true">$1</button>
+            <button type="button" class="price-chip" data-tier="5" aria-pressed="false">$5</button>
+            <button type="button" class="price-chip" data-tier="10" aria-pressed="false">$10</button>
+            <button type="button" class="price-chip" data-tier="20" aria-pressed="false">$20</button>
+            <button type="button" class="price-chip" data-tier="100" aria-pressed="false">$100</button>
+          </div>
+          <div class="quantity-row">
+            <span class="field-label">Number of tickets</span>
+            <div class="stepper" role="group" aria-label="Ticket quantity">
+              <button id="minusTickets" class="secondary" type="button" aria-label="Remove one ticket">−</button>
+              <output id="ticketQuantity" aria-live="polite">2</output>
+              <button id="plusTickets" class="secondary" type="button" aria-label="Add one ticket">+</button>
+            </div>
+          </div>
+          <div id="ticketPreview" class="ticket-preview" aria-live="polite">
+            <div id="ticketPreviewIcons" class="ticket-preview-icons" aria-hidden="true"></div>
+            <span id="ticketPreviewText">2 tickets</span>
+            <span id="ticketPreviewTotal" class="ticket-preview-total">$2.00</span>
+          </div>
+          <div id="faucetCallout" class="faucet-callout" hidden>
+            <p id="faucetText">Your wallet needs Test USDC before you can buy. Get 100 free demo tokens.</p>
+            <button id="faucet" type="button">Get 100 free Test USDC</button>
+          </div>
+        </div>
+        <div>
+          <span class="field-label" id="lockLabel">Choose a savings plan</span>
+          <div class="lock-grid" role="group" aria-labelledby="lockLabel">
+            <button type="button" class="lock-card" data-lock="0" aria-pressed="true">
+              <strong>Daily</strong><span>Principal back after about 1 day*</span>
+            </button>
+            <button type="button" class="lock-card" data-lock="1" aria-pressed="false">
+              <strong>Weekly</strong><span>Principal back after about 7 days*</span>
+            </button>
+            <button type="button" class="lock-card" data-lock="2" aria-pressed="false">
+              <strong>Monthly</strong><span>Principal back after about 30 days*</span>
+            </button>
+            <button type="button" class="lock-card" data-lock="3" aria-pressed="false">
+              <strong>Yearly</strong><span>Principal back after about 1 year*</span>
+            </button>
+          </div>
+          <p class="demo-timing">*Devnet is sped up for this demo: each plan uses a 1-minute buying window and a ~30-second lock before the draw.</p>
+        </div>
+      </div>
+      <button id="buyButton" class="buy-button" type="button">Connect Phantom to buy</button>
+      <p id="buyHint" class="buy-hint" aria-live="polite">Your selection: 2 tickets · $2.00 total.</p>
+    </section>
 
-  <div class="panel">
-    <h2>Pool status</h2>
-    <dl>
-      <dt>Phase</dt><dd id="phase">—</dd>
-      <dt>Entries / wallets</dt><dd id="entries">—</dd>
-      <dt>Prize pool</dt><dd id="prize">—</dd>
-      <dt>Countdown</dt><dd id="countdown">—</dd>
-      <dt>Your units / winnings</dt><dd id="position">—</dd>
-      <dt>Rollover</dt><dd id="rollover">—</dd>
-    </dl>
-  </div>
+    <section class="trust-row" aria-label="How Scratchpad works">
+      <article class="trust-card">
+        <strong>Test tokens only</strong>
+        <p>This demo uses Test USDC on Solana Devnet. It is not real money and cannot be redeemed.</p>
+      </article>
+      <article class="trust-card">
+        <strong>Your principal is separate</strong>
+        <p>Your ticket contribution stays in the deposit pool and is withdrawable after the lock and draw.</p>
+      </article>
+      <article class="trust-card">
+        <strong>Early exit has a cost</strong>
+        <p>If early withdrawal is available while locked, 10% of principal goes to the prize pool.</p>
+      </article>
+    </section>
 
-  <div class="panel row">
-    <button id="faucet" class="secondary">Get 100 Test USDC</button>
-    <button id="deposit">Deposit units</button>
-    <button id="scratch" class="secondary">Scratch card</button>
-    <button id="withdraw" class="secondary">Withdraw</button>
-    <button id="refund" class="secondary">Claim cancelled refund</button>
-    <button id="crank" class="secondary">Advance pool</button>
-  </div>
-  <div class="panel">
-    <div id="card" class="card">🎟️</div>
-    <p id="status" role="status">Connect Phantom on Devnet to begin.</p>
-    <pre id="log"></pre>
-  </div>
+    <section class="panel section" aria-labelledby="ticketsTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="ticketsTitle">Your tickets</h2>
+          <p class="section-subtitle">See your entries and what stage they are at.</p>
+        </div>
+        <span class="step-label" aria-hidden="true">2</span>
+      </div>
+      <div id="ticketsEmpty" class="empty-state">
+        <strong>Your tickets will show up here</strong>
+        Connect Phantom to view tickets in the live pool.
+      </div>
+      <div id="ticketGrid" class="ticket-grid" hidden></div>
+      <p id="ticketLimitNote" class="buy-hint" hidden></p>
+    </section>
+
+    <section class="panel section" aria-labelledby="scratchTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="scratchTitle">Scratch to reveal</h2>
+          <p class="section-subtitle">The result appears only after your scratch is confirmed on Devnet.</p>
+        </div>
+        <span class="step-label" aria-hidden="true">3</span>
+      </div>
+      <div id="scratchEmpty" class="empty-state">
+        <strong>Your scratch card is waiting</strong>
+        After the draw and winner check, your ticket will be ready here.
+      </div>
+      <div id="scratchZone" class="scratch-zone" hidden>
+        <div class="scratch-surface">
+          <div id="scratchResult" class="scratch-result" aria-live="polite">
+            <strong id="scratchResultTitle">Your ticket is covered</strong>
+            <p id="scratchResultText">Scratch or use the button below. We reveal the result after the chain confirms.</p>
+          </div>
+          <canvas id="scratchCanvas" role="button" tabindex="0" aria-label="Scratch your ticket to submit the on-chain reveal"></canvas>
+        </div>
+        <div class="scratch-controls">
+          <button id="revealButton" class="purple" type="button">Reveal my ticket</button>
+        </div>
+        <p id="scratchHelp" class="scratch-help">Drag with your finger or mouse. You can also use the button.</p>
+      </div>
+      <div id="scratchOutcome" class="empty-state" hidden></div>
+    </section>
+
+    <section class="panel section" aria-labelledby="withdrawTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="withdrawTitle">Withdraw</h2>
+          <p class="section-subtitle">Your payout is shown before you approve.</p>
+        </div>
+        <span class="step-label" aria-hidden="true">4</span>
+      </div>
+      <div id="withdrawEmpty" class="empty-state">
+        <strong>No payout is ready yet</strong>
+        Your principal and any prize will appear here when available.
+      </div>
+      <div id="withdrawDetails" hidden>
+        <div class="withdraw-summary">
+          <div class="money-row"><span>Principal returned</span><strong id="principalAmount">$0.00</strong></div>
+          <div class="money-row"><span>Prize winnings</span><strong id="winningsAmount">$0.00</strong></div>
+          <div class="money-row total"><span>Total to your wallet</span><strong id="withdrawTotal">$0.00</strong></div>
+        </div>
+        <div id="earlyWarning" class="early-warning" hidden></div>
+        <button id="withdrawButton" class="withdraw-button" type="button">Withdraw</button>
+      </div>
+      <button id="refundButton" class="refund-button secondary" type="button" hidden>Check for a cancelled-round refund</button>
+    </section>
+
+    <div id="transactionStatus" class="transaction-status" role="status" aria-live="polite" data-state="idle">
+      <i id="transactionDot" class="status-dot" aria-hidden="true"></i>
+      <div><strong id="transactionTitle">Welcome to the Devnet demo</strong><span id="transactionText">Connect Phantom to buy. Pool information refreshes automatically.</span></div>
+    </div>
+
+    <section class="panel section" aria-labelledby="statsTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="statsTitle">Pool stats</h2>
+          <p class="section-subtitle">Read directly from the live Devnet pool.</p>
+        </div>
+      </div>
+      <div class="stats-grid">
+        <div class="pool-stat"><span>Prize available for this round</span><strong id="statsPrize">—</strong></div>
+        <div class="pool-stat"><span>Principal currently deposited</span><strong id="statsPrincipal">—</strong></div>
+      </div>
+      <p class="activity-note" style="margin-top:12px">Recent winner history is not available in this static demo (there is no history indexer), so no winner feed is shown.</p>
+    </section>
+
+    <details id="advanced" class="advanced">
+      <summary>Advanced · demo controls and on-chain details</summary>
+      <div class="advanced-content">
+        <p>These controls are optional. The page reads pool data from Devnet every few seconds; use the crank only to move the demo to its next due step.</p>
+        <div class="advanced-buttons">
+          <button id="crank" class="secondary" type="button">Run next pool step</button>
+          <a id="lastTransaction" href="#" target="_blank" rel="noopener noreferrer" hidden>View last confirmed transaction</a>
+        </div>
+        <div id="advancedData" class="advanced-data">Program: 2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE<br>Test USDC: AFcPwQQHBCEbieFsLNqUJczD1tBsbzZCGn9jC5WBtMe9</div>
+        <div id="advancedError" class="advanced-error" hidden></div>
+      </div>
+    </details>
+
+    <p class="footer-note">Scratchpad is a Devnet experiment, not a financial product. Test USDC has no cash value. A small amount of Devnet SOL may be needed for network fees.</p>
+  </main>
+
+  <dialog id="earlyExitDialog" aria-labelledby="earlyExitTitle">
+    <h2 id="earlyExitTitle">Withdraw before the draw?</h2>
+    <p id="earlyExitCopy"></p>
+    <div class="dialog-actions">
+      <button id="cancelEarlyExit" class="secondary" type="button">Keep saving</button>
+      <button id="confirmEarlyExit" type="button">Confirm early withdrawal</button>
+    </div>
+  </dialog>
 
 <script>
 (() => {
   const { Connection, PublicKey, Transaction, TransactionInstruction, SystemProgram } = solanaWeb3;
-  const config = new URLSearchParams(window.location.search);
-  const PROGRAM_ID = new PublicKey(config.get("programId") || "2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE");
-  const USDC_MINT = new PublicKey(config.get("mint") || "AFcPwQQHBCEbieFsLNqUJczD1tBsbzZCGn9jC5WBtMe9");
+  const PROGRAM_ID = new PublicKey("2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE");
+  const USDC_MINT = new PublicKey("AFcPwQQHBCEbieFsLNqUJczD1tBsbzZCGn9jC5WBtMe9");
   const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
   const ASSOCIATED_TOKEN_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
   const SLOT_HASHES = new PublicKey("SysvarS1otHashes111111111111111111111111111");
+  const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
   const REGISTRY_CAPACITY = 16;
   const BATCH_SIZE = 20;
-  const PHASES = ["DEPOSIT", "EXTENDED", "LOCKED", "DRAWN", "WITHDRAW", "CANCELLED", "CLOSED"];
+  const MAX_TICKETS_SHOWN = 50;
+  const PHASE = { DEPOSIT: 0, EXTENDED: 1, LOCKED: 2, DRAWN: 3, WITHDRAW: 4, CANCELLED: 5, CLOSED: 6 };
   const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+  const enc = new TextEncoder();
+  const ui = (id) => document.getElementById(id);
   let wallet = null;
   let busy = false;
+  let refreshPromise = null;
+  let refreshKey = null;
+  let refreshGeneration = 0;
   let current = null;
+  let tier = 1n;
+  let lockType = 0;
+  let ticketQuantity = 2n;
+  let tokenBalance = 0n;
+  let animatedPrize = null;
+  let animationId = 0;
+  let lastSignature = "";
+  let scratchPointerDown = false;
+  let scratchDistance = 0;
+  let scratchGestureStarted = false;
+  let lastScratchSummary = null;
 
-  const ui = (id) => document.getElementById(id);
-  const setStatus = (message) => { ui("status").textContent = message; };
-  const log = (message) => { ui("log").textContent = `${message}\n${ui("log").textContent}`.slice(0, 5000); };
   const meta = (pubkey, isWritable = false, isSigner = false) => ({ pubkey, isWritable, isSigner });
   const u64 = (value) => {
     const bytes = new Uint8Array(8);
@@ -110,14 +656,75 @@
   const readI64 = (data, offset) => Number(new DataView(data.buffer, data.byteOffset, data.byteLength).getBigInt64(offset, true));
   const readPubkey = (data, offset) => new PublicKey(data.slice(offset, offset + 32));
   const concat = (...parts) => {
-    const length = parts.reduce((sum, item) => sum + item.length, 0);
-    const result = new Uint8Array(length);
+    const result = new Uint8Array(parts.reduce((sum, item) => sum + item.length, 0));
     let offset = 0;
     for (const part of parts) { result.set(part, offset); offset += part.length; }
     return result;
   };
-  const enc = new TextEncoder();
-
+  function amountUsd(amount) {
+    const whole = (amount / 1_000_000n).toLocaleString();
+    const cents = ((amount % 1_000_000n) / 10_000n).toString().padStart(2, "0");
+    return `$${whole}.${cents}`;
+  }
+  function tokenAmount(amount) { return `${amountUsd(amount)} Test USDC`; }
+  function shortAddress(address) {
+    const value = address.toBase58();
+    return `${value.slice(0, 4)}…${value.slice(-4)}`;
+  }
+  function formatDuration(seconds) {
+    const value = Math.max(0, Math.ceil(seconds));
+    if (value >= 86400) {
+      const days = Math.ceil(value / 86400);
+      return `${days} day${days === 1 ? "" : "s"}`;
+    }
+    if (value >= 3600) return `${Math.ceil(value / 3600)} hour${value >= 7200 ? "s" : ""}`;
+    if (value >= 60) {
+      const minutes = Math.ceil(value / 60);
+      return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+    }
+    return `${value} second${value === 1 ? "" : "s"}`;
+  }
+  function setTransaction(state, title, text) {
+    ui("transactionStatus").dataset.state = state;
+    ui("transactionTitle").textContent = title;
+    ui("transactionText").textContent = text;
+    ui("transactionDot").className = `status-dot ${state === "idle" ? "" : state}`;
+  }
+  function userMessage(error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/User rejected|rejected the request|declined|cancelled/i.test(message)) {
+      return "Phantom approval was cancelled. No action was completed.";
+    }
+    if (/insufficient funds|Attempt to debit|fee payer|0x1/i.test(message)) {
+      return "Your Devnet wallet may need a little SOL for network fees. No real funds are used by this page.";
+    }
+    if (/blockhash|expired|timed out|fetch failed|network|429|503/i.test(message)) {
+      return "Devnet is taking a while to respond. Wait a moment; check your tickets before trying again.";
+    }
+    if (/WrongPhase|DepositClosed|WinnersIncomplete|WithdrawWindowOpen/i.test(message)) {
+      return "The pool moved to a new step while you were here. The page is updating—please try again if the action is still available.";
+    }
+    if (/Phantom wallet was not detected/i.test(message)) {
+      return "Phantom was not found. Open this page in a browser with the Phantom extension installed.";
+    }
+    if (/Wrong Devnet|Devnet connection/i.test(message)) {
+      return "This page could not verify Solana Devnet. No transaction was sent.";
+    }
+    if (/No unclaimed cancelled-epoch refund/i.test(message)) {
+      return "There is no cancelled-round refund waiting for this wallet in this pool.";
+    }
+    if (/Pool is not initialized/i.test(message)) {
+      return "This plan is not open yet. Try Daily, or check back after the pool is prepared.";
+    }
+    if (/No entries|already been scratched|No entries were found/i.test(message)) {
+      return "There are no tickets ready to scratch in this round yet.";
+    }
+    return "We couldn't complete that action on Devnet. Your screen will keep checking the pool; please try again shortly.";
+  }
+  async function verifyDevnet() {
+    const genesis = await connection.getGenesisHash();
+    if (genesis !== DEVNET_GENESIS_HASH) throw new Error("Wrong Devnet RPC cluster.");
+  }
   async function discriminator(name) {
     const digest = await crypto.subtle.digest("SHA-256", enc.encode(`global:${name}`));
     return new Uint8Array(digest).slice(0, 8);
@@ -127,17 +734,32 @@
   }
   async function send(instructions) {
     if (!wallet) throw new Error("Connect Phantom first.");
+    setTransaction("approval", "Waiting for Phantom approval", "Review the request in Phantom. It will be sent only to Solana Devnet.");
+    await verifyDevnet();
+    const latest = await connection.getLatestBlockhash("confirmed");
     const transaction = new Transaction().add(...instructions);
     transaction.feePayer = wallet.publicKey;
-    transaction.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
-    const { signature } = await wallet.signAndSendTransaction(transaction);
-    log(`${signature} — https://explorer.solana.com/tx/${signature}?cluster=devnet`);
-    await connection.confirmTransaction(signature, "confirmed");
+    transaction.recentBlockhash = latest.blockhash;
+    const signed = await wallet.signTransaction(transaction);
+    setTransaction("confirming", "Confirming on Devnet", "Your signed transaction was sent to the Devnet pool.");
+    const signature = await connection.sendRawTransaction(signed.serialize(), {
+      maxRetries: 3,
+      preflightCommitment: "confirmed",
+    });
+    const confirmation = await connection.confirmTransaction({
+      signature,
+      blockhash: latest.blockhash,
+      lastValidBlockHeight: latest.lastValidBlockHeight,
+    }, "confirmed");
+    if (confirmation.value.err) throw new Error("The Devnet transaction was not accepted.");
+    lastSignature = signature;
+    ui("lastTransaction").href = `https://explorer.solana.com/tx/${signature}?cluster=devnet`;
+    ui("lastTransaction").hidden = false;
+    setTransaction("done", "Done · confirmed on Devnet", "Your action is recorded on the test network.");
     return signature;
   }
-  function poolAddress(tier, lockType) {
-    const tierBytes = u64(tier);
-    return PublicKey.findProgramAddressSync([enc.encode("pool"), tierBytes, new Uint8Array([lockType])], PROGRAM_ID);
+  function poolAddress(poolTier, poolLock) {
+    return PublicKey.findProgramAddressSync([enc.encode("pool"), u64(poolTier), new Uint8Array([poolLock])], PROGRAM_ID);
   }
   function epochAddress(pool, number) {
     return PublicKey.findProgramAddressSync([enc.encode("epoch"), pool.toBuffer(), u64(number)], PROGRAM_ID);
@@ -213,78 +835,574 @@
       scratchCursor: readU64(data, 88),
       scratched: data[96] === 1,
       entryAssigned: data[97] === 1,
+      prizeWon: readU64(data, 98),
       refundClaimed: data[106] === 1,
     };
   }
   function decodeRegistry(data) {
-    const pageIndex = readU64(data, 40);
     const length = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(48, true);
     const owners = [];
     for (let i = 0; i < length; i++) owners.push(readPubkey(data, 52 + i * 32));
-    return { pageIndex, owners };
+    return owners;
+  }
+  function decodeWinner(data) {
+    return { entryIndex: readU64(data, 40), reward: readU64(data, 56) };
   }
   async function accountData(pubkey) {
     const info = await connection.getAccountInfo(pubkey, "confirmed");
     return info ? info.data : null;
   }
-  async function getPoolSelection() {
-    const tier = BigInt(ui("tier").value);
-    const lockType = Number(ui("lock").value);
-    const [pool] = poolAddress(tier, lockType);
-    const poolData = await accountData(pool);
-    if (!poolData) throw new Error("Pool is not initialized. Ask the devnet operator to run the bootstrap script.");
-    const decodedPool = decodePool(poolData);
-    const [epoch] = epochAddress(pool, decodedPool.currentEpoch);
-    const epochData = await accountData(epoch);
-    if (!epochData) throw new Error("Current epoch account is missing; refresh or contact the operator.");
-    const [position] = positionAddress(wallet.publicKey, pool);
-    const [userEpoch] = userEpochAddress(wallet.publicKey, epoch);
-    const [state] = PublicKey.findProgramAddressSync([enc.encode("state")], PROGRAM_ID);
-    return {
-      pool, epoch, position, userEpoch, state,
-      poolData: decodedPool,
-      epochData: decodeEpoch(epochData),
-      positionData: (await accountData(position)) ? decodePosition(await accountData(position)) : null,
-      userEpochData: (await accountData(userEpoch)) ? decodeUserEpoch(await accountData(userEpoch)) : null,
-    };
+  async function accountInfo(pubkey) {
+    return connection.getAccountInfo(pubkey, "confirmed");
   }
-  function asUsdc(amount) {
-    return `${(Number(amount) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })} Test USDC`;
+  async function readTicketOutcomeRange(epoch, entryStart, from, to) {
+    const tickets = Array.from({ length: Number(to - from) }, (_, index) => entryStart + from + BigInt(index));
+    const result = new Map();
+    for (let offset = 0; offset < tickets.length; offset += 100) {
+      const batch = tickets.slice(offset, offset + 100);
+      const addresses = batch.map((ticket) => winnerAddress(epoch, ticket)[0]);
+      const accounts = await connection.getMultipleAccountsInfo(addresses, "confirmed");
+      for (let i = 0; i < batch.length; i++) {
+        const info = accounts[i];
+        if (!info || !info.owner.equals(PROGRAM_ID)) {
+          result.set(batch[i].toString(), 0n);
+          continue;
+        }
+        const winner = decodeWinner(info.data);
+        result.set(batch[i].toString(), winner.entryIndex === batch[i] ? winner.reward : 0n);
+      }
+    }
+    return result;
   }
-  function updateView() {
-    if (!current) return;
-    const { epochData: epoch, poolData: pool, positionData: position } = current;
-    ui("phase").textContent = PHASES[epoch.phase] || `Unknown (${epoch.phase})`;
-    ui("entries").textContent = `${epoch.totalEntries} entries / ${epoch.uniqueWallets} wallets`;
-    ui("prize").textContent = asUsdc(epoch.phase >= 3 && epoch.phase <= 4 ? epoch.prizeAmount : pool.prizeBalance);
-    const deadline = epoch.phase <= 1 ? epoch.depositEnd : epoch.phase === 2 ? epoch.lockEnd : epoch.withdrawEnd;
-    const seconds = Math.max(0, deadline - Math.floor(Date.now() / 1000));
-    ui("countdown").textContent = seconds ? `${seconds}s` : "Ready";
-    ui("position").textContent = position
-      ? `${position.units} units / ${asUsdc(position.winnings)} winnings`
-      : "0 units / 0 USDC";
-    ui("rollover").textContent = epoch.rolloverComplete ? "Complete" : "In progress";
+  async function readTicketOutcomes(epoch, userEpoch) {
+    const visibleCursor = userEpoch.scratchCursor < BigInt(MAX_TICKETS_SHOWN)
+      ? userEpoch.scratchCursor : BigInt(MAX_TICKETS_SHOWN);
+    return readTicketOutcomeRange(epoch, userEpoch.entryStart, 0n, visibleCursor);
   }
-  async function refresh() {
-    if (!wallet) return;
-    current = await getPoolSelection();
-    updateView();
+  async function getPoolSelection(selectedTier, selectedLock, connectedWallet) {
+    const [pool] = poolAddress(selectedTier, selectedLock);
+    const poolRaw = await accountData(pool);
+    if (!poolRaw) return { available: false, pool };
+    const poolData = decodePool(poolRaw);
+    const [epoch] = epochAddress(pool, poolData.currentEpoch);
+    const epochRaw = await accountData(epoch);
+    if (!epochRaw) return { available: false, pool, poolData };
+    const epochData = decodeEpoch(epochRaw);
+    const result = { available: true, pool, epoch, poolData, epochData, position: null, userEpoch: null, tokenBalance: 0n, outcomes: new Map() };
+    if (!connectedWallet) return result;
+    const [position] = positionAddress(connectedWallet.publicKey, pool);
+    const [userEpoch] = userEpochAddress(connectedWallet.publicKey, epoch);
+    const ata = associatedTokenAddress(connectedWallet.publicKey, USDC_MINT);
+    const [positionInfo, userEpochInfo, tokenInfo] = await Promise.all([
+      accountInfo(position),
+      accountInfo(userEpoch),
+      accountInfo(ata),
+    ]);
+    result.position = positionInfo?.owner.equals(PROGRAM_ID) ? decodePosition(positionInfo.data) : null;
+    result.userEpoch = userEpochInfo?.owner.equals(PROGRAM_ID) ? decodeUserEpoch(userEpochInfo.data) : null;
+    result.tokenBalance = tokenInfo?.owner.equals(TOKEN_PROGRAM) ? readU64(tokenInfo.data, 64) : 0n;
+    if (result.userEpoch?.entryAssigned && result.userEpoch.scratchCursor > 0n) {
+      result.outcomes = await readTicketOutcomes(epoch, result.userEpoch);
+    }
+    return result;
+  }
+  function currentPrize() {
+    if (!current?.available) return 0n;
+    const { epochData, poolData } = current;
+    return epochData.phase === PHASE.DRAWN || epochData.phase === PHASE.WITHDRAW
+      ? epochData.prizeAmount
+      : poolData.prizeBalance;
+  }
+  function isBuyOpen() {
+    if (!current?.available) return false;
+    const { epochData } = current;
+    return (epochData.phase === PHASE.DEPOSIT || epochData.phase === PHASE.EXTENDED)
+      && epochData.rolloverComplete
+      && Date.now() / 1000 < epochData.depositEnd;
+  }
+  function formatPoolStatus() {
+    if (!current?.available) return "Pool is getting ready";
+    const { epochData: epoch } = current;
+    if (epoch.phase === PHASE.DEPOSIT || epoch.phase === PHASE.EXTENDED) {
+      return Date.now() / 1000 >= epoch.depositEnd ? "Buying closed" : "Open to buy";
+    }
+    if (epoch.phase === PHASE.LOCKED) return "Locked, draw soon";
+    if (epoch.phase === PHASE.DRAWN) {
+      return epoch.winnersGenerated === epoch.winnerCount ? "Scratch now" : "Draw is being prepared";
+    }
+    if (epoch.phase === PHASE.WITHDRAW) return "Withdraw open";
+    if (epoch.phase === PHASE.CANCELLED) return "Refund available";
+    return "Round complete";
+  }
+  function updateCountdown() {
+    if (!current?.available) {
+      ui("milestoneLabel").textContent = "Next milestone";
+      ui("countdown").textContent = "Waiting for live pool";
+      return;
+    }
+    const { epochData: epoch } = current;
+    let deadline;
+    let label;
+    if (epoch.phase === PHASE.DEPOSIT || epoch.phase === PHASE.EXTENDED) {
+      deadline = epoch.depositEnd;
+      label = "Buying closes";
+    } else if (epoch.phase === PHASE.LOCKED) {
+      deadline = epoch.lockEnd;
+      label = "Draw can start";
+    } else if (epoch.phase === PHASE.DRAWN || epoch.phase === PHASE.WITHDRAW) {
+      deadline = epoch.withdrawEnd;
+      label = "Withdraw window ends";
+    } else {
+      ui("milestoneLabel").textContent = "Next milestone";
+      ui("countdown").textContent = "Pool is updating";
+      return;
+    }
+    const remaining = deadline - Math.floor(Date.now() / 1000);
+    ui("milestoneLabel").textContent = label;
+    ui("countdown").textContent = remaining > 0 ? `In ${formatDuration(remaining)}` : "Ready now";
+  }
+  function animatePrize(amount) {
+    const target = Number(amount) / 1_000_000;
+    const startValue = animatedPrize === null ? target : animatedPrize;
+    const id = ++animationId;
+    if (!Number.isFinite(target) || !Number.isFinite(startValue) || Math.abs(target) > 1e12) {
+      ui("prizeAmount").textContent = amountUsd(amount);
+      animatedPrize = target;
+      return;
+    }
+    const started = performance.now();
+    const duration = 550;
+    function frame(now) {
+      if (id !== animationId) return;
+      const progress = Math.min(1, (now - started) / duration);
+      const eased = 1 - (1 - progress) ** 3;
+      const value = startValue + (target - startValue) * eased;
+      ui("prizeAmount").textContent = `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (progress < 1) requestAnimationFrame(frame);
+      else animatedPrize = target;
+    }
+    requestAnimationFrame(frame);
+  }
+  function renderPrize() {
+    const prize = currentPrize();
+    const isZero = current?.available && prize === 0n;
+    ui("noPrizeMessage").hidden = !isZero;
+    ui("prizeCurrency").hidden = isZero || !current?.available;
+    if (current?.available && !isZero) animatePrize(prize);
+    else if (isZero) {
+      animationId++;
+      ui("prizeAmount").textContent = "No prize yet";
+      animatedPrize = 0;
+    } else {
+      ui("prizeAmount").innerHTML = '<span class="skeleton" aria-label="Loading prize pool"></span>';
+    }
+  }
+  function renderBalance() {
+    ui("walletBalance").style.display = wallet ? "block" : "none";
+    if (wallet) {
+      ui("walletBalance").innerHTML = `Connected · Test USDC balance: <strong>${amountUsd(tokenBalance)}</strong>`;
+      ui("connect").textContent = shortAddress(wallet.publicKey);
+      ui("connect").setAttribute("aria-label", `Connected wallet ${wallet.publicKey.toBase58()}`);
+    } else {
+      ui("connect").textContent = "Connect Phantom";
+      ui("connect").removeAttribute("aria-label");
+    }
+  }
+  function renderHero() {
+    renderPrize();
+    ui("poolStatus").textContent = current?.available ? formatPoolStatus() : "Pool is getting ready";
+    ui("statusDot").className = `status-dot ${current?.available && current.epochData.phase >= PHASE.LOCKED ? "waiting" : ""}`;
+    ui("entryCount").textContent = current?.available ? current.epochData.totalEntries.toLocaleString() : "—";
+    ui("playerCount").textContent = current?.available ? current.epochData.uniqueWallets.toLocaleString() : "—";
+    const title = lockType === 0 ? "$1 Daily"
+      : lockType === 1 ? `$${tier} Weekly`
+        : lockType === 2 ? `$${tier} Monthly` : `$${tier} Yearly`;
+    ui("heroTitle").textContent = `Live prize pool · ${title}`;
+    ui("statsPrize").textContent = current?.available
+      ? (currentPrize() === 0n ? "No prize yet" : tokenAmount(currentPrize()))
+      : "Loading";
+    ui("statsPrincipal").textContent = current?.available ? tokenAmount(current.poolData.totalPrincipal) : "Loading";
+    updateCountdown();
+  }
+  function renderBuy() {
+    const total = tier * ticketQuantity * 1_000_000n;
+    ui("ticketQuantity").textContent = ticketQuantity.toString();
+    ui("ticketPreviewText").textContent = `${ticketQuantity} ticket${ticketQuantity === 1n ? "" : "s"}`;
+    ui("ticketPreviewTotal").textContent = amountUsd(total);
+    const icons = ui("ticketPreviewIcons");
+    icons.replaceChildren();
+    const shown = Number(ticketQuantity > 6n ? 6n : ticketQuantity);
+    for (let i = 0; i < shown; i++) {
+      const ticket = document.createElement("span");
+      ticket.className = "mini-ticket";
+      ticket.textContent = "✦";
+      icons.append(ticket);
+    }
+    if (ticketQuantity > 6n) {
+      const more = document.createElement("span");
+      more.className = "mini-ticket";
+      more.textContent = `+${ticketQuantity - 6n}`;
+      icons.append(more);
+    }
+    for (const button of document.querySelectorAll("[data-tier]")) {
+      button.setAttribute("aria-pressed", String(BigInt(button.dataset.tier) === tier));
+    }
+    for (const button of document.querySelectorAll("[data-lock]")) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.lock) === lockType));
+    }
+
+    const hasPrize = current?.available && currentPrize() > 0n;
+    const open = isBuyOpen();
+    const enoughBalance = tokenBalance >= total;
+    const buyButton = ui("buyButton");
+    if (!current?.available) {
+      buyButton.textContent = "Pool is getting ready";
+      buyButton.disabled = true;
+      ui("buyHint").textContent = "Live pool data is loading. This page checks again automatically.";
+    } else if (!hasPrize) {
+      buyButton.textContent = "Buying paused · no prize yet";
+      buyButton.disabled = true;
+      ui("buyHint").textContent = "Choose another plan or wait for the sponsor-funded prize pool to be ready.";
+    } else if (!wallet) {
+      buyButton.textContent = `Connect Phantom · ${ticketQuantity} ticket${ticketQuantity === 1n ? "" : "s"} for ${amountUsd(total)}`;
+      buyButton.disabled = false;
+      ui("buyHint").textContent = `Your selection: ${ticketQuantity} ticket${ticketQuantity === 1n ? "" : "s"} · ${amountUsd(total)} total.`;
+    } else if (!open) {
+      buyButton.textContent = "Buying is not open right now";
+      buyButton.disabled = true;
+      ui("buyHint").textContent = "This round is locked or between steps. Your tickets and funds are unchanged.";
+    } else if (!enoughBalance) {
+      buyButton.textContent = `Need ${amountUsd(total - tokenBalance)} more Test USDC`;
+      buyButton.disabled = true;
+      ui("buyHint").textContent = "Get free Test USDC below, then come back to buy.";
+    } else {
+      buyButton.textContent = `Buy ${ticketQuantity} ticket${ticketQuantity === 1n ? "" : "s"} · ${amountUsd(total)}`;
+      buyButton.disabled = busy;
+      ui("buyHint").textContent = `${ticketQuantity} ticket${ticketQuantity === 1n ? "" : "s"} at ${amountUsd(tier * 1_000_000n)} each. No prize? Buying stays paused.`;
+    }
+
+    const showFaucet = wallet && (!hasPrize || tokenBalance < total) && current?.available;
+    ui("faucetCallout").hidden = !showFaucet;
+    if (showFaucet) {
+      ui("faucetText").textContent = !hasPrize
+        ? "There is no prize yet, so buying is paused. You can still get free Test USDC for the demo."
+        : tokenBalance === 0n
+          ? "Your wallet has no Test USDC. Get 100 free demo tokens before buying."
+          : `You need ${amountUsd(total - tokenBalance)} more for this selection. Get 100 free demo tokens.`;
+      ui("faucet").disabled = busy;
+    }
+  }
+  function renderTickets() {
+    const grid = ui("ticketGrid");
+    const userEpoch = current?.userEpoch;
+    const count = userEpoch ? Number(userEpoch.units > BigInt(MAX_TICKETS_SHOWN) ? BigInt(MAX_TICKETS_SHOWN) : userEpoch.units) : 0;
+    ui("ticketsEmpty").hidden = Boolean(count);
+    grid.hidden = !count;
+    grid.replaceChildren();
+    ui("ticketLimitNote").hidden = !userEpoch || userEpoch.units <= BigInt(MAX_TICKETS_SHOWN);
+    if (userEpoch && userEpoch.units > BigInt(MAX_TICKETS_SHOWN)) {
+      ui("ticketLimitNote").textContent = `Showing the first ${MAX_TICKETS_SHOWN} of ${userEpoch.units.toString()} tickets.`;
+    }
+    if (!wallet) {
+      ui("ticketsEmpty").innerHTML = "<strong>Your tickets will show up here</strong>Connect Phantom to see your entries in this pool.";
+      return;
+    }
+    if (!count) {
+      ui("ticketsEmpty").innerHTML = "<strong>No tickets in this round yet</strong>Choose a plan above and buy to add your first ticket.";
+      return;
+    }
+    for (let index = 0; index < count; index++) {
+      const card = document.createElement("article");
+      card.className = "ticket-card";
+      const title = document.createElement("strong");
+      const description = document.createElement("span");
+      const ticketNumber = userEpoch.entryStart + BigInt(index) + 1n;
+      title.textContent = `Ticket ${ticketNumber.toLocaleString()}`;
+      const scratched = userEpoch.entryAssigned && BigInt(index) < userEpoch.scratchCursor;
+      if (current.epochData.phase === PHASE.CANCELLED) {
+        description.textContent = "Refund available";
+      } else if (current.epochData.phase < PHASE.DRAWN) {
+        description.textContent = "In this round";
+      } else if (current.epochData.winnersGenerated < current.epochData.winnerCount) {
+        description.textContent = "Draw is being prepared";
+      } else if (!scratched) {
+        description.textContent = "Ready to scratch";
+      } else if (!current.outcomes.has((userEpoch.entryStart + BigInt(index)).toString())) {
+        description.textContent = "Checking confirmed result…";
+      } else {
+        const reward = current.outcomes.get((userEpoch.entryStart + BigInt(index)).toString());
+        if (reward > 0n) {
+          card.classList.add("winner");
+          description.textContent = `Prize · ${tokenAmount(reward)}`;
+        } else {
+          card.classList.add("no-win");
+          description.textContent = "No prize this time";
+        }
+      }
+      card.append(title, description);
+      grid.append(card);
+    }
+  }
+  function scratchReady() {
+    const userEpoch = current?.userEpoch;
+    return Boolean(wallet && current?.available && userEpoch
+      && (current.epochData.phase === PHASE.DRAWN || current.epochData.phase === PHASE.WITHDRAW)
+      && current.epochData.winnersGenerated === current.epochData.winnerCount
+      && userEpoch.entryAssigned && userEpoch.scratchCursor < userEpoch.units);
+  }
+  function drawScratchCover() {
+    const canvas = ui("scratchCanvas");
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * ratio);
+    canvas.height = Math.round(rect.height * ratio);
+    const context = canvas.getContext("2d");
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const gradient = context.createLinearGradient(0, 0, rect.width, rect.height);
+    gradient.addColorStop(0, "#b99558");
+    gradient.addColorStop(.52, "#d5b875");
+    gradient.addColorStop(1, "#9d7841");
+    context.globalCompositeOperation = "source-over";
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, rect.width, rect.height);
+    context.strokeStyle = "rgba(255,255,255,.15)";
+    context.lineWidth = 1;
+    for (let x = -rect.height; x < rect.width + rect.height; x += 18) {
+      context.beginPath();
+      context.moveTo(x, 0);
+      context.lineTo(x - rect.height, rect.height);
+      context.stroke();
+    }
+    context.fillStyle = "#fff2ce";
+    context.font = "700 16px system-ui, sans-serif";
+    context.textAlign = "center";
+    context.fillText("SCRATCH TO REVEAL", rect.width / 2, rect.height / 2 + 5);
+    canvas.style.pointerEvents = "auto";
+  }
+  function renderScratch() {
+    const ready = scratchReady();
+    ui("scratchEmpty").hidden = ready || Boolean(current?.userEpoch?.scratched);
+    ui("scratchZone").hidden = !ready;
+    ui("scratchOutcome").hidden = true;
+    if (ready) {
+      const canvas = ui("scratchCanvas");
+      const key = `${current.userEpoch.entryStart}:${current.userEpoch.scratchCursor}`;
+      if (canvas.dataset.key !== key) {
+        canvas.dataset.key = key;
+        drawScratchCover();
+      }
+      ui("revealButton").disabled = busy;
+      if (lastScratchSummary) {
+        ui("scratchResultTitle").textContent = lastScratchSummary.title;
+        ui("scratchResultText").textContent = lastScratchSummary.text;
+      } else {
+        ui("scratchResultTitle").textContent = "Your result is covered";
+        ui("scratchResultText").textContent = "Scratch or use the button. The result appears after Devnet confirms.";
+      }
+      const scratchResult = ui("scratchResult");
+      scratchResult.classList.toggle("win", Boolean(lastScratchSummary?.won));
+      if (lastScratchSummary?.won) {
+        const key = `${current.epoch.toBase58()}:${current.userEpoch.scratchCursor}`;
+        if (scratchResult.dataset.celebrated !== key) {
+          scratchResult.dataset.celebrated = key;
+          scratchResult.classList.remove("celebrate");
+          requestAnimationFrame(() => scratchResult.classList.add("celebrate"));
+        }
+      }
+      return;
+    }
+    if (current?.userEpoch?.scratched) {
+      ui("scratchEmpty").hidden = true;
+      const won = current.userEpoch.prizeWon > 0n;
+      ui("scratchOutcome").hidden = false;
+      ui("scratchOutcome").className = `empty-state ${won ? "winner" : ""}`;
+      ui("scratchOutcome").innerHTML = won
+        ? `<strong>You revealed ${tokenAmount(current.userEpoch.prizeWon)}!</strong>Your prize is recorded on Devnet. You can withdraw it with your principal when available.`
+        : "<strong>No prize this time</strong>Your tickets were checked on Devnet. Your principal is still yours to withdraw after the lock.";
+      if (won) {
+        const key = `${current.epoch.toBase58()}:${current.userEpoch.scratchCursor}`;
+        if (ui("scratchOutcome").dataset.celebrated !== key) {
+          ui("scratchOutcome").dataset.celebrated = key;
+          ui("scratchOutcome").classList.add("celebrate");
+        }
+      }
+    } else if (current?.userEpoch?.units > 0n) {
+      ui("scratchEmpty").hidden = false;
+      const epoch = current.epochData;
+      if (epoch.phase === PHASE.DRAWN || epoch.phase === PHASE.WITHDRAW) {
+        ui("scratchEmpty").innerHTML = "<strong>Getting your scratch card ready</strong>Winner selection is still being completed. Check back in a moment.";
+      } else if (epoch.phase === PHASE.CANCELLED) {
+        ui("scratchEmpty").innerHTML = "<strong>This round was cancelled</strong>Use the refund option below to get your principal back.";
+      } else {
+        ui("scratchEmpty").innerHTML = "<strong>Your scratch card is waiting</strong>After the draw and winner check, your ticket will be ready here.";
+      }
+    } else {
+      ui("scratchEmpty").hidden = false;
+      ui("scratchEmpty").innerHTML = "<strong>Your scratch card is waiting</strong>Buy a ticket and wait for the draw. Your result will be revealed from the confirmed on-chain record.";
+    }
+  }
+  function withdrawAmounts() {
+    if (!current?.position) return { principal: 0n, winnings: 0n };
+    const principal = tier * 1_000_000n * current.position.units;
+    const early = current.epochData.phase === PHASE.LOCKED
+      && current.epochData.entriesAssigned && current.position.units > 0n;
+    return { principal: early ? principal - principal / 10n : principal, winnings: early ? 0n : current.position.winnings };
+  }
+  function earlyExitAvailable() {
+    return Boolean(wallet && current?.position?.units > 0n
+      && current.epochData.phase === PHASE.LOCKED
+      && current.epochData.entriesAssigned);
+  }
+  function normalWithdrawAvailable() {
+    if (!wallet || !current?.position) return false;
+    const { principal, winnings } = withdrawAmounts();
+    const now = Math.floor(Date.now() / 1000);
+    const epoch = current.epochData;
+    return (epoch.phase === PHASE.DRAWN || epoch.phase === PHASE.WITHDRAW)
+      && now >= epoch.lockEnd && now <= epoch.withdrawEnd
+      && (principal > 0n || winnings > 0n);
+  }
+  function renderWithdraw() {
+    const position = current?.position;
+    const amounts = withdrawAmounts();
+    const early = earlyExitAvailable();
+    const normal = normalWithdrawAvailable();
+    const hasPayout = Boolean(wallet && position && (position.units > 0n || position.winnings > 0n));
+    ui("withdrawEmpty").hidden = hasPayout;
+    ui("withdrawDetails").hidden = !hasPayout;
+    ui("refundButton").hidden = !wallet;
+    if (!hasPayout) {
+      ui("withdrawEmpty").innerHTML = !wallet
+        ? "<strong>Connect to view your payout</strong>Your principal and any prize will appear here when available."
+        : "<strong>No payout is ready yet</strong>Your principal and any prize will appear here when available.";
+      return;
+    }
+    ui("principalAmount").textContent = amountUsd(amounts.principal);
+    ui("winningsAmount").textContent = amountUsd(amounts.winnings);
+    ui("withdrawTotal").textContent = amountUsd(amounts.principal + amounts.winnings);
+    ui("earlyWarning").hidden = !early;
+    if (early) {
+      const principal = tier * 1_000_000n * position.units;
+      const penalty = principal / 10n;
+      ui("earlyWarning").textContent = `Early exit is available now. ${amountUsd(penalty)} (10%) goes to the prize pool; you receive ${amountUsd(principal - penalty)} principal. Any existing prize claim is not included in this early payout.`;
+      ui("withdrawButton").textContent = `Withdraw early · ${amountUsd(principal - penalty)}`;
+      ui("withdrawButton").disabled = busy;
+    } else if (normal) {
+      ui("withdrawButton").textContent = `Withdraw ${amountUsd(amounts.principal + amounts.winnings)}`;
+      ui("withdrawButton").disabled = busy;
+    } else {
+      ui("withdrawButton").textContent = "Not available yet";
+      ui("withdrawButton").disabled = true;
+    }
+  }
+  function renderAdvanced() {
+    if (!current?.available) return;
+    ui("advancedData").innerHTML = `Program: ${PROGRAM_ID.toBase58()}<br>Test USDC: ${USDC_MINT.toBase58()}<br>Pool: ${current.pool.toBase58()}<br>Current round: ${current.poolData.currentEpoch.toString()} · On-chain phase: ${current.epochData.phase}`;
+  }
+  function render() {
+    renderBalance();
+    renderHero();
+    renderBuy();
+    renderTickets();
+    renderScratch();
+    renderWithdraw();
+    renderAdvanced();
+  }
+  async function refresh(silent = false) {
+    const key = `${tier}:${lockType}:${wallet?.publicKey?.toBase58() || "disconnected"}`;
+    let request = refreshGeneration;
+    let pending = refreshPromise && refreshKey === key ? refreshPromise : null;
+    if (!pending) {
+      request = ++refreshGeneration;
+      refreshKey = key;
+      pending = (async () => {
+        const previousEpoch = current?.epoch?.toBase58();
+        const next = await getPoolSelection(tier, lockType, wallet);
+        if (request !== refreshGeneration) return;
+        current = next;
+        if (previousEpoch && current?.epoch && previousEpoch !== current.epoch.toBase58()) {
+          lastScratchSummary = null;
+        }
+        if (wallet) tokenBalance = current.tokenBalance;
+        render();
+        if (!current.available && !silent) {
+          setTransaction("idle", "Pool is getting ready", "Try Daily, or check back after the demo pool is prepared.");
+        }
+      })();
+      refreshPromise = pending;
+    }
+    try {
+      await pending;
+    } catch (error) {
+      if (request !== refreshGeneration || key !== `${tier}:${lockType}:${wallet?.publicKey?.toBase58() || "disconnected"}`) return;
+      if (!silent) {
+        setTransaction("error", "Live pool update delayed", "Devnet did not respond. The page will keep trying automatically.");
+        ui("advancedError").hidden = false;
+        ui("advancedError").textContent = error instanceof Error ? error.message : String(error);
+        throw error;
+      }
+    } finally {
+      if (refreshPromise === pending) {
+        refreshPromise = null;
+        refreshKey = null;
+      }
+    }
+  }
+  async function refreshAfterConfirmedAction(title, successText) {
+    try {
+      await refresh();
+      setTransaction("done", title, successText);
+      return true;
+    } catch (error) {
+      setTransaction("done", `${title} · confirmed`, "Devnet confirmed this transaction. Live account details are delayed; this page will keep checking.");
+      ui("advancedError").hidden = false;
+      ui("advancedError").textContent = error instanceof Error ? error.message : String(error);
+      return false;
+    }
+  }
+  async function run(action) {
+    if (busy) return false;
+    busy = true;
+    for (const button of document.querySelectorAll("button")) {
+      if (!button.closest("details") || ui("advanced").open) button.disabled = true;
+    }
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      setTransaction("error", "That didn't go through", userMessage(error));
+      ui("advancedError").hidden = false;
+      ui("advancedError").textContent = error instanceof Error ? error.message : String(error);
+      return false;
+    } finally {
+      busy = false;
+      for (const button of document.querySelectorAll("button")) button.disabled = false;
+      render();
+    }
   }
   async function connect() {
     if (!window.solana || !window.solana.isPhantom) throw new Error("Phantom wallet was not detected.");
+    await verifyDevnet();
     const result = await window.solana.connect();
     wallet = window.solana;
-    ui("wallet").textContent = result.publicKey.toString();
+    tokenBalance = 0n;
+    current = null;
+    render();
     await refresh();
-    setStatus("Connected to Devnet.");
+    setTransaction("done", "Phantom connected", `Reading the Devnet pool for ${shortAddress(result.publicKey)}.`);
   }
-  function poolKeysWritable() {
-    return [meta(current.pool, true), meta(current.epoch, true)];
+  function resetWallet() {
+    wallet = null;
+    tokenBalance = 0n;
+    current = null;
+    lastScratchSummary = null;
+    render();
+    setTransaction("idle", "Wallet disconnected", "Connect Phantom whenever you are ready.");
+    refresh(true);
   }
-  async function ensureUserAta() {
-    const ata = associatedTokenAddress(wallet.publicKey, USDC_MINT);
-    if (await accountData(ata)) return { ata, create: null };
-    const create = new TransactionInstruction({
+  function associatedTokenCreateInstruction(ata) {
+    return new TransactionInstruction({
       programId: ASSOCIATED_TOKEN_PROGRAM,
       keys: [
         meta(wallet.publicKey, true, true), meta(ata, true), meta(wallet.publicKey),
@@ -292,17 +1410,19 @@
       ],
       data: new Uint8Array(),
     });
-    return { ata, create };
+  }
+  async function ensureUserAta() {
+    const ata = associatedTokenAddress(wallet.publicKey, USDC_MINT);
+    if (await accountData(ata)) return { ata, create: null };
+    return { ata, create: associatedTokenCreateInstruction(ata) };
   }
   async function doFaucet() {
     await refresh();
+    if (!current?.available) throw new Error("Pool is not initialized.");
     const { ata, create } = await ensureUserAta();
-    const [mintAuthority] = PublicKey.findProgramAddressSync(
-      [enc.encode("mint_authority")],
-      PROGRAM_ID,
-    );
+    const [mintAuthority] = PublicKey.findProgramAddressSync([enc.encode("mint_authority")], PROGRAM_ID);
     const ix = await instruction("faucet", [], [
-      meta(current.state),
+      meta(currentStateAddress(), false),
       meta(USDC_MINT, true),
       meta(mintAuthority),
       meta(ata, true),
@@ -310,83 +1430,130 @@
       meta(TOKEN_PROGRAM),
     ]);
     await send(create ? [create, ix] : [ix]);
-    setStatus("100 Test USDC added to your wallet.");
-    await refresh();
+    await refreshAfterConfirmedAction("Free Test USDC received", "100 Test USDC was added to your Devnet wallet.");
+  }
+  function currentStateAddress() {
+    return PublicKey.findProgramAddressSync([enc.encode("state")], PROGRAM_ID)[0];
   }
   async function doDeposit() {
     await refresh();
-    const units = BigInt(ui("units").value);
-    if (units <= 0n) throw new Error("Enter at least one unit.");
+    if (!current?.available || !isBuyOpen()) throw new Error("WrongPhase: buying is not open.");
+    if (currentPrize() === 0n) throw new Error("No prize yet.");
+    const amount = tier * ticketQuantity * 1_000_000n;
+    if (tokenBalance < amount) throw new Error("Insufficient funds: Test USDC balance is too low.");
     const { ata, create } = await ensureUserAta();
-    const pageIndex = current.positionData?.registered
-      ? current.positionData.registryPage
+    const pageIndex = current.position?.registered
+      ? current.position.registryPage
       : current.poolData.registryCount / BigInt(REGISTRY_CAPACITY);
     const [page] = registryAddress(current.pool, pageIndex);
+    const [state] = PublicKey.findProgramAddressSync([enc.encode("state")], PROGRAM_ID);
     const keys = [
-      meta(current.state), meta(current.pool, true), meta(current.epoch, true),
-      meta(current.position, true), meta(current.userEpoch, true), meta(page, true),
+      meta(state), meta(current.pool, true), meta(current.epoch, true),
+      meta(positionAddress(wallet.publicKey, current.pool)[0], true),
+      meta(userEpochAddress(wallet.publicKey, current.epoch)[0], true), meta(page, true),
       meta(current.poolData.depositVault, true), meta(ata, true), meta(wallet.publicKey, true, true),
       meta(TOKEN_PROGRAM), meta(SystemProgram.programId),
     ];
-    const ix = await instruction("deposit", [u64(units)], keys);
+    const ix = await instruction("deposit", [u64(ticketQuantity)], keys);
     await send(create ? [create, ix] : [ix]);
-    setStatus(`Deposited ${units} unit(s).`);
-    await refresh();
+    await refreshAfterConfirmedAction("Tickets bought", `${ticketQuantity} ticket${ticketQuantity === 1n ? "" : "s"} added. Your entries are shown below.`);
   }
   async function doScratch() {
     await refresh();
-    const userEpoch = current.userEpochData;
-    if (!userEpoch) throw new Error("No entries were found for your current epoch.");
-    if (userEpoch.scratched) throw new Error("This epoch has already been scratched.");
-    const count = Number(userEpoch.units - userEpoch.scratchCursor > BigInt(BATCH_SIZE)
-      ? BigInt(BATCH_SIZE) : userEpoch.units - userEpoch.scratchCursor);
-    const tickets = Array.from({ length: count }, (_, i) =>
-      userEpoch.entryStart + userEpoch.scratchCursor + BigInt(i));
-    const winners = tickets.map((ticket) => meta(winnerAddress(current.epoch, ticket)[0]));
+    if (!scratchReady()) throw new Error("No entries were found for your current epoch.");
+    const userEpoch = current.userEpoch;
+    const start = userEpoch.scratchCursor;
+    const batchSize = Number(userEpoch.units - start > BigInt(BATCH_SIZE) ? BigInt(BATCH_SIZE) : userEpoch.units - start);
+    const [position] = positionAddress(wallet.publicKey, current.pool);
+    const [userEpochKey] = userEpochAddress(wallet.publicKey, current.epoch);
     const ix = await instruction("scratch", [], [
-      meta(current.pool, true), meta(current.epoch, true), meta(current.position, true),
-      meta(current.userEpoch, true), meta(wallet.publicKey, false, true),
+      meta(current.pool, true), meta(current.epoch, true), meta(position, true),
+      meta(userEpochKey, true), meta(wallet.publicKey, false, true),
     ]);
-    ui("card").textContent = "🎰";
+    const tickets = Array.from({ length: batchSize }, (_, index) => start + BigInt(index));
+    const winners = tickets.map((ticket) => meta(winnerAddress(current.epoch, userEpoch.entryStart + ticket)[0]));
+    lastScratchSummary = null;
     await send([new TransactionInstruction({ ...ix, keys: [...ix.keys, ...winners] })]);
-    await refresh();
-    const updated = current.userEpochData;
-    ui("card").textContent = updated?.scratched ? "🎉 / 🃏" : "🃏";
-    setStatus(updated?.scratched ? "Scratch complete. Any winnings are recorded on your position." : "Scratch batch recorded; press Scratch again to finish remaining entries.");
+    if (!await refreshAfterConfirmedAction("Scratch confirmed", "Reading your ticket result from Devnet.")) return;
+    const updated = current?.userEpoch;
+    if (!updated || updated.scratchCursor <= start) {
+      setTransaction("confirming", "Scratch confirmed", "Devnet confirmed the request. Waiting for the updated ticket result…");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      if (!await refreshAfterConfirmedAction("Scratch confirmed", "Reading your ticket result from Devnet.")) return;
+    }
+    const finalEpoch = current?.userEpoch;
+    if (!finalEpoch || finalEpoch.scratchCursor <= start) {
+      lastScratchSummary = {
+        title: "Scratch confirmed",
+        text: "The transaction is confirmed. Your result will appear as soon as the Devnet account update is visible.",
+      };
+      setTransaction("done", "Scratch confirmed on Devnet", "Your result is still loading from the on-chain account.");
+      return;
+    }
+    const end = finalEpoch.scratchCursor;
+    let outcomes;
+    try {
+      outcomes = await readTicketOutcomeRange(current.epoch, finalEpoch.entryStart, start, end);
+    } catch (error) {
+      setTransaction("done", "Scratch confirmed · result delayed", "Devnet confirmed your scratch. The ticket result could not be loaded yet; the page will keep checking.");
+      ui("advancedError").hidden = false;
+      ui("advancedError").textContent = error instanceof Error ? error.message : String(error);
+      return;
+    }
+    current.outcomes = new Map([...(current.outcomes || new Map()), ...outcomes]);
+    let batchWinnings = 0n;
+    for (let offset = start; offset < end; offset++) {
+      batchWinnings += outcomes.get((finalEpoch.entryStart + offset).toString()) || 0n;
+    }
+    lastScratchSummary = batchWinnings > 0n
+      ? { title: `You won ${tokenAmount(batchWinnings)}!`, text: "That prize is recorded on Devnet. Your ticket result and payout are shown below.", won: true, epoch: current.epoch.toBase58() }
+      : finalEpoch.scratched && finalEpoch.prizeWon === 0n
+        ? { title: "No prize this time", text: "Your tickets were checked on Devnet. Your principal is still yours to withdraw after the lock.", epoch: current.epoch.toBase58() }
+        : { title: "No prize in this batch", text: finalEpoch.scratched
+          ? `This batch had no winner. Your total prize for this round is ${tokenAmount(finalEpoch.prizeWon)}.`
+          : "Your remaining tickets are still waiting. Scratch again to reveal the next batch.", epoch: current.epoch.toBase58() };
+    setTransaction("done", "Scratch result confirmed", batchWinnings > 0n
+      ? `A prize of ${tokenAmount(batchWinnings)} is recorded on-chain.`
+      : "The on-chain check found no winning ticket in this batch.");
+    render();
   }
   async function registryRemovalAccounts() {
-    const position = current.positionData;
-    if (!position?.registered) return { page: current.pool, lastPage: current.pool, moved: current.position };
+    const position = current.position;
+    if (!position?.registered) return { page: current.pool, lastPage: current.pool, moved: positionAddress(wallet.publicKey, current.pool)[0] };
     const lastIndex = current.poolData.registryCount - 1n;
     const lastPageNumber = lastIndex / BigInt(REGISTRY_CAPACITY);
     const [page] = registryAddress(current.pool, position.registryPage);
     const [lastPage] = registryAddress(current.pool, lastPageNumber);
     const lastData = await accountData(lastPage);
     if (!lastData) throw new Error("Registry page is missing; cannot safely remove the position.");
-    const registry = decodeRegistry(lastData);
+    const owners = decodeRegistry(lastData);
     const lastSlot = Number(lastIndex % BigInt(REGISTRY_CAPACITY));
-    const movedOwner = registry.owners[lastSlot];
-    const [moved] = movedOwner && (BigInt(position.registryPage) * BigInt(REGISTRY_CAPACITY) + BigInt(position.registrySlot) !== lastIndex)
+    const movedOwner = owners[lastSlot];
+    const [positionKey] = positionAddress(wallet.publicKey, current.pool);
+    const [moved] = movedOwner && (position.registryPage * BigInt(REGISTRY_CAPACITY) + BigInt(position.registrySlot) !== lastIndex)
       ? positionAddress(movedOwner, current.pool)
-      : [current.position];
+      : [positionKey];
     return { page, lastPage, moved };
   }
   async function doWithdraw() {
     await refresh();
-    const { ata, create } = await ensureUserAta();
+    if (!current?.position) throw new Error("No entries were found for your current epoch.");
     const registry = await registryRemovalAccounts();
+    const [position] = positionAddress(wallet.publicKey, current.pool);
+    const [state] = PublicKey.findProgramAddressSync([enc.encode("state")], PROGRAM_ID);
+    const { ata, create } = await ensureUserAta();
     const ix = await instruction("withdraw", [], [
-      meta(current.state), meta(current.pool, true), meta(current.epoch, true), meta(current.position, true),
+      meta(state), meta(current.pool, true), meta(current.epoch, true), meta(position, true),
       meta(current.poolData.depositVault, true), meta(current.poolData.prizeVault, true),
       meta(registry.page, true), meta(registry.lastPage, true), meta(registry.moved, true),
       meta(ata, true), meta(wallet.publicKey, true, true), meta(TOKEN_PROGRAM),
     ]);
     await send(create ? [create, ix] : [ix]);
-    setStatus("Withdrawal submitted.");
-    await refresh();
+    await refreshAfterConfirmedAction("Withdrawal confirmed", "Your payout was sent to your Devnet wallet.");
   }
   async function doRefund() {
     await refresh();
+    if (!current?.available) throw new Error("Pool is not initialized.");
     const accounts = await connection.getProgramAccounts(PROGRAM_ID, {
       filters: [
         { dataSize: 108 },
@@ -398,65 +1565,60 @@
       const userEpoch = decodeUserEpoch(account.account.data);
       if (userEpoch.refundClaimed) continue;
       const epochData = await accountData(userEpoch.epoch);
-      if (epochData) {
-        const decoded = decodeEpoch(epochData);
-        if (decoded.phase === 5 && decoded.pool.equals(current.pool)) {
-          refund = { epoch: userEpoch.epoch, userEpoch: account.pubkey };
-          break;
-        }
+      if (!epochData) continue;
+      const decoded = decodeEpoch(epochData);
+      if (decoded.phase === PHASE.CANCELLED && decoded.pool.equals(current.pool)) {
+        refund = { epoch: userEpoch.epoch, userEpoch: account.pubkey };
+        break;
       }
     }
     if (!refund) throw new Error("No unclaimed cancelled-epoch refund was found for this pool.");
-    const { ata, create } = await ensureUserAta();
     const registry = await registryRemovalAccounts();
+    const [position] = positionAddress(wallet.publicKey, current.pool);
+    const [state] = PublicKey.findProgramAddressSync([enc.encode("state")], PROGRAM_ID);
+    const { ata, create } = await ensureUserAta();
     const ix = await instruction("claim_refund", [], [
-      meta(current.state), meta(current.pool, true), meta(refund.epoch, true), meta(current.position, true),
+      meta(state), meta(current.pool, true), meta(refund.epoch, true), meta(position, true),
       meta(refund.userEpoch, true), meta(current.poolData.depositVault, true),
       meta(registry.page, true), meta(registry.lastPage, true), meta(registry.moved, true),
       meta(ata, true), meta(wallet.publicKey, true, true), meta(TOKEN_PROGRAM),
     ]);
     await send(create ? [create, ix] : [ix]);
-    setStatus("Cancelled epoch refund submitted.");
-    await refresh();
+    await refreshAfterConfirmedAction("Refund confirmed", "Your principal from the cancelled round was returned.");
   }
   async function doCrank() {
     await refresh();
+    if (!current?.available) throw new Error("Pool is not initialized.");
     const { pool, epoch, poolData, epochData } = current;
     let ix;
-    if ((epochData.phase === 0 || epochData.phase === 1) &&
+    if ((epochData.phase === PHASE.DEPOSIT || epochData.phase === PHASE.EXTENDED) &&
         epochData.rolloverComplete &&
         Math.floor(Date.now() / 1000) >= epochData.depositEnd) {
       ix = await instruction("close_deposit_window", [], [
         meta(pool, true), meta(epoch, true), meta(wallet.publicKey, false, true),
       ]);
-    } else if (epochData.phase === 2 && !epochData.entriesAssigned) {
+    } else if (epochData.phase === PHASE.LOCKED && !epochData.entriesAssigned) {
       const pageIndex = epochData.assignmentCursor / BigInt(REGISTRY_CAPACITY);
       const [page] = registryAddress(pool, pageIndex);
       const pageData = await accountData(page);
       if (!pageData) throw new Error("Registry page is missing while assigning entries.");
-      const registry = decodeRegistry(pageData);
-      const userEpochs = registry.owners.map((owner) =>
-        meta(userEpochAddress(owner, epoch)[0], true));
+      const owners = decodeRegistry(pageData);
+      const userEpochs = owners.map((owner) => meta(userEpochAddress(owner, epoch)[0], true));
       ix = await instruction("assign_entries_batch", [u64(pageIndex)], [
         meta(pool), meta(epoch, true), meta(page), meta(wallet.publicKey, false, true),
       ]);
       const batch = new TransactionInstruction({ ...ix, keys: [...ix.keys, ...userEpochs] });
       await send([batch]);
-      setStatus("Entry ranges assigned for one registry page.");
-      await refresh();
+      await refreshAfterConfirmedAction("Pool step complete", "A batch of ticket numbers is ready.");
       return;
-    } else if (epochData.phase === 2 &&
+    } else if (epochData.phase === PHASE.LOCKED &&
                epochData.entriesAssigned &&
                Math.floor(Date.now() / 1000) >= epochData.lockEnd) {
-      const ixDraw = await instruction("draw", [], [
-        meta(current.state), meta(pool, true), meta(epoch, true), meta(poolData.prizeVault),
+      ix = await instruction("draw", [], [
+        meta(currentStateAddress()), meta(pool, true), meta(epoch, true), meta(poolData.prizeVault),
         meta(SLOT_HASHES), meta(wallet.publicKey, false, true),
       ]);
-      await send([ixDraw]);
-      setStatus("Draw seed recorded.");
-      await refresh();
-      return;
-    } else if ((epochData.phase === 3 || epochData.phase === 4) &&
+    } else if ((epochData.phase === PHASE.DRAWN || epochData.phase === PHASE.WITHDRAW) &&
                epochData.winnersGenerated < epochData.winnerCount) {
       const accounts = [];
       for (let offset = 0; offset < BATCH_SIZE; offset++) {
@@ -469,12 +1631,12 @@
       ix = await instruction("select_winners_batch", [], [
         meta(epoch, true), meta(wallet.publicKey, true, true), meta(SystemProgram.programId),
       ]);
-      await send([new TransactionInstruction({ ...ix, keys: [...ix.keys, ...accounts] })]);
-      setStatus("Winner selection batch submitted.");
-      await refresh();
+      const batch = new TransactionInstruction({ ...ix, keys: [...ix.keys, ...accounts] });
+      await send([batch]);
+      await refreshAfterConfirmedAction("Pool step complete", "Winner selection moved forward. Results are still read from Devnet.");
       return;
-    } else if (epochData.phase === 5 ||
-               ((epochData.phase === 3 || epochData.phase === 4) &&
+    } else if (epochData.phase === PHASE.CANCELLED ||
+               ((epochData.phase === PHASE.DRAWN || epochData.phase === PHASE.WITHDRAW) &&
                 Math.floor(Date.now() / 1000) >= epochData.withdrawEnd)) {
       const nextEpochNumber = poolData.currentEpoch + 1n;
       const [nextEpoch] = epochAddress(pool, nextEpochNumber);
@@ -485,72 +1647,155 @@
     } else if (!epochData.rolloverComplete) {
       const previousEpochNumber = poolData.currentEpoch - 1n;
       const [sourceEpoch] = epochAddress(pool, previousEpochNumber);
-      const sourceInfo = await accountData(sourceEpoch);
-      if (!sourceInfo) throw new Error("Previous epoch is missing during rollover.");
-      const source = decodeEpoch(sourceInfo);
-      const cancelled = source.phase === 5;
+      const sourceInfo = await accountInfo(sourceEpoch);
+      if (!sourceInfo) throw new Error("Previous round is missing during rollover.");
+      const source = decodeEpoch(sourceInfo.data);
+      const cancelled = source.phase === PHASE.CANCELLED;
       const pageIndex = cancelled
         ? (poolData.registryCount - 1n) / BigInt(REGISTRY_CAPACITY)
         : source.rolloverCursor / BigInt(REGISTRY_CAPACITY);
       const [page] = registryAddress(pool, pageIndex);
       const pageData = await accountData(page);
       if (!pageData) throw new Error("Registry page is missing during rollover.");
-      const registry = decodeRegistry(pageData);
+      const owners = decodeRegistry(pageData);
       const [nextEpoch] = epochAddress(pool, poolData.currentEpoch);
       const remaining = [];
       if (cancelled) {
-        const lastOwner = registry.owners[registry.owners.length - 1];
-        if (!lastOwner) throw new Error("Cancelled rollover registry is empty but not marked complete.");
+        const lastOwner = owners[owners.length - 1];
+        if (!lastOwner) throw new Error("The refund list is still being updated.");
         remaining.push(meta(positionAddress(lastOwner, pool)[0], true));
       } else {
-        for (const owner of registry.owners) {
+        for (const owner of owners) {
           remaining.push(meta(positionAddress(owner, pool)[0], true));
           remaining.push(meta(userEpochAddress(owner, nextEpoch)[0], true));
         }
       }
       ix = await instruction("rollover_batch", [u64(previousEpochNumber), u64(pageIndex)], [
         meta(pool, true), meta(sourceEpoch, true), meta(nextEpoch, true), meta(page, true),
-        meta(wallet, true, true), meta(SystemProgram.programId),
+        meta(wallet.publicKey, true, true), meta(SystemProgram.programId),
       ]);
-      await send([new TransactionInstruction({ ...ix, keys: [...ix.keys, ...remaining] })]);
-      setStatus("Rollover batch submitted.");
-      await refresh();
+      const batch = new TransactionInstruction({ ...ix, keys: [...ix.keys, ...remaining] });
+      await send([batch]);
+      await refreshAfterConfirmedAction("Pool step complete", "The next round is being prepared.");
       return;
     } else {
-      setStatus("No permissionless crank is due yet.");
+      setTransaction("idle", "Nothing to advance yet", "The pool will update automatically when its next step is due.");
       return;
     }
     await send([ix]);
-    setStatus("Pool advanced.");
-    await refresh();
+    await refreshAfterConfirmedAction("Pool step complete", "The pool has advanced to its next step.");
   }
-
-  ui("connect").addEventListener("click", () => run(connect));
-  ui("refresh").addEventListener("click", () => run(refresh));
-  ui("faucet").addEventListener("click", () => run(doFaucet));
-  ui("deposit").addEventListener("click", () => run(doDeposit));
-  ui("scratch").addEventListener("click", () => run(doScratch));
-  ui("withdraw").addEventListener("click", () => run(doWithdraw));
-  ui("refund").addEventListener("click", () => run(doRefund));
-  ui("crank").addEventListener("click", () => run(doCrank));
-  ui("tier").addEventListener("change", () => run(refresh));
-  ui("lock").addEventListener("change", () => run(refresh));
-  setInterval(() => { if (current) updateView(); }, 1000);
-
-  async function run(action) {
-    if (busy) return;
-    busy = true;
-    for (const button of document.querySelectorAll("button")) button.disabled = true;
-    try { await action(); }
-    catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatus(`Error: ${message}`);
-      log(message);
-    } finally {
-      busy = false;
-      for (const button of document.querySelectorAll("button")) button.disabled = false;
+  function openEarlyExitDialog() {
+    const principal = tier * 1_000_000n * current.position.units;
+    const penalty = principal / 10n;
+    ui("earlyExitCopy").textContent = `You will receive ${amountUsd(principal - penalty)} principal. ${amountUsd(penalty)} (10%) goes to the prize pool. Any existing prize claim is not included in this early payout.`;
+    ui("earlyExitDialog").showModal();
+  }
+  function hideEarlyExitDialog() {
+    ui("earlyExitDialog").close();
+  }
+  function resetScratchCanvas() {
+    const canvas = ui("scratchCanvas");
+    canvas.dataset.key = "";
+    scratchDistance = 0;
+    scratchGestureStarted = false;
+    drawScratchCover();
+  }
+  function eraseScratch(event) {
+    if (!scratchPointerDown || busy) return;
+    const canvas = ui("scratchCanvas");
+    const rect = canvas.getBoundingClientRect();
+    const context = canvas.getContext("2d");
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    context.globalCompositeOperation = "destination-out";
+    context.beginPath();
+    context.arc(x, y, 18, 0, Math.PI * 2);
+    context.fill();
+    scratchDistance += 36;
+    if (scratchDistance >= 250 && !scratchGestureStarted) {
+      scratchGestureStarted = true;
+      canvas.style.pointerEvents = "none";
+      run(doScratch).then((success) => {
+        scratchPointerDown = false;
+        if (!success) resetScratchCanvas();
+      });
     }
   }
+  for (const button of document.querySelectorAll("[data-tier]")) {
+    button.addEventListener("click", () => {
+      tier = BigInt(button.dataset.tier);
+      lastScratchSummary = null;
+      current = null;
+      render();
+      refresh().catch(() => {});
+    });
+  }
+  for (const button of document.querySelectorAll("[data-lock]")) {
+    button.addEventListener("click", () => {
+      lockType = Number(button.dataset.lock);
+      lastScratchSummary = null;
+      current = null;
+      render();
+      refresh().catch(() => {});
+    });
+  }
+  ui("minusTickets").addEventListener("click", () => {
+    if (ticketQuantity > 1n) ticketQuantity--;
+    renderBuy();
+  });
+  ui("plusTickets").addEventListener("click", () => {
+    if (ticketQuantity < 100n) ticketQuantity++;
+    renderBuy();
+  });
+  ui("connect").addEventListener("click", () => run(connect));
+  ui("buyButton").addEventListener("click", () => run(wallet ? doDeposit : connect));
+  ui("faucet").addEventListener("click", () => run(doFaucet));
+  ui("revealButton").addEventListener("click", () => run(doScratch));
+  ui("withdrawButton").addEventListener("click", () => {
+    if (earlyExitAvailable()) openEarlyExitDialog();
+    else run(doWithdraw);
+  });
+  ui("confirmEarlyExit").addEventListener("click", () => {
+    hideEarlyExitDialog();
+    run(doWithdraw);
+  });
+  ui("cancelEarlyExit").addEventListener("click", hideEarlyExitDialog);
+  ui("refundButton").addEventListener("click", () => run(doRefund));
+  ui("crank").addEventListener("click", () => run(doCrank));
+  ui("scratchCanvas").addEventListener("pointerdown", (event) => {
+    if (busy || !scratchReady()) return;
+    scratchPointerDown = true;
+    scratchDistance = 0;
+    ui("scratchCanvas").setPointerCapture(event.pointerId);
+  });
+  ui("scratchCanvas").addEventListener("pointermove", eraseScratch);
+  ui("scratchCanvas").addEventListener("pointerup", () => { scratchPointerDown = false; });
+  ui("scratchCanvas").addEventListener("pointercancel", () => { scratchPointerDown = false; });
+  ui("scratchCanvas").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      run(doScratch);
+    }
+  });
+  window.addEventListener("resize", () => {
+    if (scratchReady()) resetScratchCanvas();
+  });
+  if (window.solana?.on) {
+    window.solana.on("disconnect", resetWallet);
+    window.solana.on("accountChanged", (publicKey) => {
+      if (!publicKey) return resetWallet();
+      wallet = window.solana;
+      current = null;
+      tokenBalance = 0n;
+      lastScratchSummary = null;
+      render();
+      refresh().catch(() => {});
+    });
+  }
+  setInterval(() => { updateCountdown(); }, 1000);
+  setInterval(() => { refresh(true); }, 5000);
+  refresh(true);
 })();
 </script>
 </body>
