@@ -25,7 +25,7 @@ const {Connection,PublicKey,Transaction,TransactionInstruction,SystemProgram}=so
 const conn=new Connection("https://api.devnet.solana.com","confirmed");
 const programId=new PublicKey("F1wTHvVKfsS14HMCiUreLSYt3n9e1xZkMkKWR2xsaxYc");
 const SLOT_HASHES=new PublicKey("SysvarS1otHashes111111111111111111111111111");
-let wallet=null;
+let wallet=null, busy=false;
 const log=m=>document.getElementById("log").textContent+="\n"+m;
 const status=m=>document.getElementById("status").textContent=m;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -50,7 +50,9 @@ async function sendIx(name,data,keys){
   return signature;
 }
 async function act(name){
+  if(busy){log("Wait, previous action still running...");return;}
   if(!wallet){await connect(); if(!wallet)return;}
+  busy=true;
   try{
     const lockType=parseInt(document.getElementById("lock").value);
     const enc=new TextEncoder();
@@ -71,15 +73,15 @@ async function act(name){
       const data=new Uint8Array([...await disc("deposit"),...u64(lamports),lockType]);
       log("Depositing "+(lamports/1e9)+" SOL, lock "+lockType+"...");
       await sendIx("deposit",data,[st,pl,us,me,sys]);
-      status("Deposit ho gaya. 60 second baad scratch milega.");
+      status("Deposit done. Scratch available in 60 seconds.");
     }else if(name==="scratch"){
       const keys=[st,pl,pv,us,me,sh];
       document.getElementById("card").textContent="🎰";
-      status("Step 1/2: Scratch request confirm karo...");
+      status("Step 1/2: Confirm scratch request...");
       await sendIx("request_scratch",new Uint8Array([...await disc("request_scratch"),lockType]),keys);
-      status("Card tayyar ho raha hai... 7 second");
+      status("Preparing your card... 7 seconds");
       await sleep(7000);
-      status("Step 2/2: Reveal confirm karo...");
+      status("Step 2/2: Confirm reveal...");
       const sig=await sendIx("reveal_scratch",new Uint8Array([...await disc("reveal_scratch"),lockType]),keys);
       await sleep(2000);
       const txInfo=await conn.getTransaction(sig,{commitment:"confirmed",maxSupportedTransactionVersion:0});
@@ -95,9 +97,10 @@ async function act(name){
     }else{
       const data=new Uint8Array([...await disc("withdraw"),lockType]);
       await sendIx("withdraw",data,[st,pl,us,me]);
-      status("Principal wapas wallet me.");
+      status("Principal back in your wallet.");
     }
     log("Balance: "+(await conn.getBalance(wallet))/1e9+" SOL");
   }catch(e){log(name+" error: "+e.message);status("Error: "+e.message);}
+  busy=false;
 }
 </script></body></html>
