@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scratchpad — USDC Prize Savings</title>
+  <script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #10131d; color: #f5f6fa; }
+    body { max-width: 860px; margin: 0 auto; padding: 28px 18px 56px; }
+    h1 { margin-bottom: 4px; }
+    .muted { color: #aab1c5; }
+    .panel { background: #1a2030; border: 1px solid #30394f; border-radius: 12px; padding: 18px; margin: 16px 0; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+    label { display: grid; gap: 6px; color: #cbd1e1; }
+    button, select, input { font: inherit; border-radius: 8px; padding: 10px 12px; }
+    button { border: 0; background: #8d5cf6; color: white; font-weight: 650; cursor: pointer; }
+    button.secondary { background: #35415a; }
+    button:disabled { opacity: .5; cursor: wait; }
+    select, input { color: #f5f6fa; border: 1px solid #46516a; background: #111725; }
+    #status { min-height: 1.5em; overflow-wrap: anywhere; }
+    #log { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; color: #cbd1e1; }
+    .card { font-size: 2rem; min-height: 2.5rem; }
+    dl { display: grid; grid-template-columns: minmax(130px, 1fr) 2fr; gap: 8px 14px; }
+    dt { color: #aab1c5; } dd { margin: 0; overflow-wrap: anywhere; }
+    @media (max-width: 520px) { dl { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 8px; } }
+  </style>
+</head>
+<body>
+  <h1>Scratchpad</h1>
+  <p class="muted">USDC prize savings on Solana. Complete the lock to withdraw all principal; early exit in LOCKED forfeits 10% to the prize pool.</p>
+
+  <div class="panel row">
+    <button id="connect">Connect Phantom</button>
+    <span id="wallet" class="muted">Wallet not connected</span>
+  </div>
+
+  <div class="panel row">
+    <label>Tier
+      <select id="tier">
+        <option value="1">$1</option><option value="5">$5</option><option value="10">$10</option>
+        <option value="20">$20</option><option value="100">$100</option>
+      </select>
+    </label>
+    <label>Lock
+      <select id="lock">
+        <option value="0">Daily</option><option value="1">Weekly</option>
+        <option value="2">Monthly</option><option value="3">Yearly</option>
+      </select>
+    </label>
+    <label>Units
+      <input id="units" type="number" min="1" step="1" value="1">
+    </label>
+    <button id="refresh" class="secondary">Refresh pool</button>
+  </div>
+
+  <div class="panel">
+    <h2>Pool status</h2>
+    <dl>
+      <dt>Phase</dt><dd id="phase">—</dd>
+      <dt>Entries / wallets</dt><dd id="entries">—</dd>
+      <dt>Prize pool</dt><dd id="prize">—</dd>
+      <dt>Countdown</dt><dd id="countdown">—</dd>
+      <dt>Your units / winnings</dt><dd id="position">—</dd>
+      <dt>Rollover</dt><dd id="rollover">—</dd>
+    </dl>
+  </div>
+
+  <div class="panel row">
+    <button id="deposit">Deposit units</button>
+    <button id="scratch" class="secondary">Scratch card</button>
+    <button id="withdraw" class="secondary">Withdraw</button>
+    <button id="refund" class="secondary">Claim cancelled refund</button>
+    <button id="crank" class="secondary">Advance pool</button>
+  </div>
+  <div class="panel">
+    <div id="card" class="card">🎟️</div>
+    <p id="status" role="status">Connect Phantom on Devnet to begin.</p>
+    <pre id="log"></pre>
+  </div>
+
+<script>
+(() => {
+  const { Connection, PublicKey, Transaction, TransactionInstruction, SystemProgram } = solanaWeb3;
+  const config = new URLSearchParams(window.location.search);
+  const PROGRAM_ID = new PublicKey(config.get("programId") || "2i3siASbj338jUHEbUfJbAXBxpVGLRKhbkNSjvFkhTHE");
+  const USDC_MINT = new PublicKey(config.get("mint") || "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
+  const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+  const ASSOCIATED_TOKEN_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+  const SLOT_HASHES = new PublicKey("SysvarS1otHashes111111111111111111111111111");
+  const REGISTRY_CAPACITY = 16;
+  const BATCH_SIZE = 20;
+  const PHASES = ["DEPOSIT", "EXTENDED", "LOCKED", "DRAWN", "WITHDRAW", "CANCELLED", "CLOSED"];
+  const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+  let wallet = null;
+  let busy = false;
+  let current = null;
+
+  const ui = (id) => document.getElementById(id);
+  const setStatus = (message) => { ui("status").textContent = message; };
+  const log = (message) => { ui("log").textContent = `${message}\n${ui("log").textContent}`.slice(0, 5000); };
+  const meta = (pubkey, isWritable = false, isSigner = false) => ({ pubkey, isWritable, isSigner });
+  const u64 = (value) => {
+    const bytes = new Uint8Array(8);
+    new DataView(bytes.buffer).setBigUint64(0, BigInt(value), true);
+    return bytes;
+  };
+  const readU64 = (data, offset) => new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(offset, true);
+  const readI64 = (data, offset) => Number(new DataView(data.buffer, data.byteOffset, data.byteLength).getBigInt64(offset, true));
+  const readPubkey = (data, offset) => new PublicKey(data.slice(offset, offset + 32));
+  const concat = (...parts) => {
+    const length = parts.reduce((sum, item) => sum + item.length, 0);
+    const result = new Uint8Array(length);
+    let offset = 0;
+    for (const part of parts) { result.set(part, offset); offset += part.length; }
+    return result;
+  };
+  const enc = new TextEncoder();
+
+  async function discriminator(name) {
+    const digest = await crypto.subtle.digest("SHA-256", enc.encode(`global:${name}`));
+    return new Uint8Array(digest).slice(0, 8);
+  }
+  async function instruction(name, args, keys) {
+    return new TransactionInstruction({ programId: PROGRAM_ID, keys, data: concat(await discriminator(name), ...args) });
+  }
+  async function send(instructions) {
+    if (!wallet) throw new Error("Connect Phantom first.");
+    const transaction = new Transaction().add(...instructions);
+    transaction.feePayer = wallet.publicKey;
+    transaction.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
+    const { signature } = await wallet.signAndSendTransaction(transaction);
+    log(`${signature} — https://explorer.solana.com/tx/${signature}?cluster=devnet`);
+    await connection.confirmTransaction(signature, "confirmed");
+    return signature;
+  }
+  function poolAddress(tier, lockType) {
+    const tierBytes = u64(tier);
+    return PublicKey.findProgramAddressSync([enc.encode("pool"), tierBytes, new Uint8Array([lockType])], PROGRAM_ID);
+  }
+  function epochAddress(pool, number) {
+    return PublicKey.findProgramAddressSync([enc.encode("epoch"), pool.toBuffer(), u64(number)], PROGRAM_ID);
+  }
+  function positionAddress(user, pool) {
+    return PublicKey.findProgramAddressSync([enc.encode("position"), user.toBuffer(), pool.toBuffer()], PROGRAM_ID);
+  }
+  function userEpochAddress(user, epoch) {
+    return PublicKey.findProgramAddressSync([enc.encode("user_epoch"), user.toBuffer(), epoch.toBuffer()], PROGRAM_ID);
+  }
+  function registryAddress(pool, page) {
+    return PublicKey.findProgramAddressSync([enc.encode("registry"), pool.toBuffer(), u64(page)], PROGRAM_ID);
+  }
+  function winnerAddress(epoch, ticket) {
+    return PublicKey.findProgramAddressSync([enc.encode("winner"), epoch.toBuffer(), u64(ticket)], PROGRAM_ID);
+  }
+  function associatedTokenAddress(owner, mint) {
+    return PublicKey.findProgramAddressSync(
+      [owner.toBuffer(), TOKEN_PROGRAM.toBuffer(), mint.toBuffer()],
+      ASSOCIATED_TOKEN_PROGRAM,
+    )[0];
+  }
+  function decodePool(data) {
+    return {
+      tier: readU64(data, 8),
+      lockType: data[16],
+      currentEpoch: readU64(data, 17),
+      prizeBalance: readU64(data, 25),
+      reservedPrizes: readU64(data, 33),
+      totalPrincipal: readU64(data, 41),
+      depositVault: readPubkey(data, 49),
+      prizeVault: readPubkey(data, 81),
+      registryCount: readU64(data, 113),
+    };
+  }
+  function decodeEpoch(data) {
+    return {
+      pool: readPubkey(data, 8),
+      phase: data[48],
+      depositEnd: readI64(data, 49),
+      lockEnd: readI64(data, 57),
+      withdrawEnd: readI64(data, 65),
+      totalEntries: readU64(data, 73),
+      uniqueWallets: readU64(data, 81),
+      totalPrincipal: readU64(data, 89),
+      prizeAmount: readU64(data, 97),
+      randomSeed: data.slice(105, 137),
+      rolloverCursor: readU64(data, 137),
+      assignmentCursor: readU64(data, 145),
+      assignedEntries: readU64(data, 153),
+      winnerCount: readU64(data, 161),
+      winnersGenerated: readU64(data, 169),
+      winnerNonce: readU64(data, 177),
+      prizeClaimed: readU64(data, 185),
+      rolloverComplete: data[193] === 1,
+      entriesAssigned: data[194] === 1,
+    };
+  }
+  function decodePosition(data) {
+    return {
+      units: readU64(data, 72),
+      winnings: readU64(data, 80),
+      registryPage: readU64(data, 88),
+      registrySlot: data[96],
+      registered: data[97] === 1,
+    };
+  }
+  function decodeUserEpoch(data) {
+    return {
+      epoch: readPubkey(data, 40),
+      entryStart: readU64(data, 72),
+      units: readU64(data, 80),
+      scratchCursor: readU64(data, 88),
+      scratched: data[96] === 1,
+      entryAssigned: data[97] === 1,
+      refundClaimed: data[106] === 1,
+    };
+  }
+  function decodeRegistry(data) {
+    const pageIndex = readU64(data, 40);
+    const length = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(48, true);
+    const owners = [];
+    for (let i = 0; i < length; i++) owners.push(readPubkey(data, 52 + i * 32));
+    return { pageIndex, owners };
+  }
+  async function accountData(pubkey) {
+    const info = await connection.getAccountInfo(pubkey, "confirmed");
+    return info ? info.data : null;
+  }
+  async function getPoolSelection() {
+    const tier = BigInt(ui("tier").value);
+    const lockType = Number(ui("lock").value);
+    const [pool] = poolAddress(tier, lockType);
+    const poolData = await accountData(pool);
+    if (!poolData) throw new Error("Pool is not initialized. Ask the devnet operator to run the bootstrap script.");
+    const decodedPool = decodePool(poolData);
+    const [epoch] = epochAddress(pool, decodedPool.currentEpoch);
+    const epochData = await accountData(epoch);
+    if (!epochData) throw new Error("Current epoch account is missing; refresh or contact the operator.");
+    const [position] = positionAddress(wallet.publicKey, pool);
+    const [userEpoch] = userEpochAddress(wallet.publicKey, epoch);
+    const [state] = PublicKey.findProgramAddressSync([enc.encode("state")], PROGRAM_ID);
+    return {
+      pool, epoch, position, userEpoch, state,
+      poolData: decodedPool,
+      epochData: decodeEpoch(epochData),
+      positionData: (await accountData(position)) ? decodePosition(await accountData(position)) : null,
+      userEpochData: (await accountData(userEpoch)) ? decodeUserEpoch(await accountData(userEpoch)) : null,
+    };
+  }
+  function asUsdc(amount) {
+    return `${(Number(amount) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC`;
+  }
+  function updateView() {
+    if (!current) return;
+    const { epochData: epoch, poolData: pool, positionData: position } = current;
+    ui("phase").textContent = PHASES[epoch.phase] || `Unknown (${epoch.phase})`;
+    ui("entries").textContent = `${epoch.totalEntries} entries / ${epoch.uniqueWallets} wallets`;
+    ui("prize").textContent = asUsdc(epoch.phase >= 3 && epoch.phase <= 4 ? epoch.prizeAmount : pool.prizeBalance);
+    const deadline = epoch.phase <= 1 ? epoch.depositEnd : epoch.phase === 2 ? epoch.lockEnd : epoch.withdrawEnd;
+    const seconds = Math.max(0, deadline - Math.floor(Date.now() / 1000));
+    ui("countdown").textContent = seconds ? `${seconds}s` : "Ready";
+    ui("position").textContent = position
+      ? `${position.units} units / ${asUsdc(position.winnings)} winnings`
+      : "0 units / 0 USDC";
+    ui("rollover").textContent = epoch.rolloverComplete ? "Complete" : "In progress";
+  }
+  async function refresh() {
+    if (!wallet) return;
+    current = await getPoolSelection();
+    updateView();
+  }
+  async function connect() {
+    if (!window.solana || !window.solana.isPhantom) throw new Error("Phantom wallet was not detected.");
+    const result = await window.solana.connect();
+    wallet = window.solana;
+    ui("wallet").textContent = result.publicKey.toString();
+    await refresh();
+    setStatus("Connected to Devnet.");
+  }
+  function poolKeysWritable() {
+    return [meta(current.pool, true), meta(current.epoch, true)];
+  }
+  async function ensureUserAta() {
+    const ata = associatedTokenAddress(wallet.publicKey, USDC_MINT);
+    if (await accountData(ata)) return { ata, create: null };
+    const create = new TransactionInstruction({
+      programId: ASSOCIATED_TOKEN_PROGRAM,
+      keys: [
+        meta(wallet.publicKey, true, true), meta(ata, true), meta(wallet.publicKey),
+        meta(USDC_MINT), meta(SystemProgram.programId), meta(TOKEN_PROGRAM),
+      ],
+      data: new Uint8Array(),
+    });
+    return { ata, create };
+  }
+  async function doDeposit() {
+    await refresh();
+    const units = BigInt(ui("units").value);
+    if (units <= 0n) throw new Error("Enter at least one unit.");
+    const { ata, create } = await ensureUserAta();
+    const pageIndex = current.positionData?.registered
+      ? current.positionData.registryPage
+      : current.poolData.registryCount / BigInt(REGISTRY_CAPACITY);
+    const [page] = registryAddress(current.pool, pageIndex);
+    const keys = [
+      meta(current.state), meta(current.pool, true), meta(current.epoch, true),
+      meta(current.position, true), meta(current.userEpoch, true), meta(page, true),
+      meta(current.poolData.depositVault, true), meta(ata, true), meta(wallet.publicKey, true, true),
+      meta(TOKEN_PROGRAM), meta(SystemProgram.programId),
+    ];
+    const ix = await instruction("deposit", [u64(units)], keys);
+    await send(create ? [create, ix] : [ix]);
+    setStatus(`Deposited ${units} unit(s).`);
+    await refresh();
+  }
+  async function doScratch() {
+    await refresh();
+    const userEpoch = current.userEpochData;
+    if (!userEpoch) throw new Error("No entries were found for your current epoch.");
+    if (userEpoch.scratched) throw new Error("This epoch has already been scratched.");
+    const count = Number(userEpoch.units - userEpoch.scratchCursor > BigInt(BATCH_SIZE)
+      ? BigInt(BATCH_SIZE) : userEpoch.units - userEpoch.scratchCursor);
+    const tickets = Array.from({ length: count }, (_, i) =>
+      userEpoch.entryStart + userEpoch.scratchCursor + BigInt(i));
+    const winners = tickets.map((ticket) => meta(winnerAddress(current.epoch, ticket)[0]));
+    const ix = await instruction("scratch", [], [
+      meta(current.pool, true), meta(current.epoch, true), meta(current.position, true),
+      meta(current.userEpoch, true), meta(wallet.publicKey, false, true),
+    ]);
+    ui("card").textContent = "🎰";
+    await send([new TransactionInstruction({ ...ix, keys: [...ix.keys, ...winners] })]);
+    await refresh();
+    const updated = current.userEpochData;
+    ui("card").textContent = updated?.scratched ? "🎉 / 🃏" : "🃏";
+    setStatus(updated?.scratched ? "Scratch complete. Any winnings are recorded on your position." : "Scratch batch recorded; press Scratch again to finish remaining entries.");
+  }
+  async function registryRemovalAccounts() {
+    const position = current.positionData;
+    if (!position?.registered) return { page: current.pool, lastPage: current.pool, moved: current.position };
+    const lastIndex = current.poolData.registryCount - 1n;
+    const lastPageNumber = lastIndex / BigInt(REGISTRY_CAPACITY);
+    const [page] = registryAddress(current.pool, position.registryPage);
+    const [lastPage] = registryAddress(current.pool, lastPageNumber);
+    const lastData = await accountData(lastPage);
+    if (!lastData) throw new Error("Registry page is missing; cannot safely remove the position.");
+    const registry = decodeRegistry(lastData);
+    const lastSlot = Number(lastIndex % BigInt(REGISTRY_CAPACITY));
+    const movedOwner = registry.owners[lastSlot];
+    const [moved] = movedOwner && (BigInt(position.registryPage) * BigInt(REGISTRY_CAPACITY) + BigInt(position.registrySlot) !== lastIndex)
+      ? positionAddress(movedOwner, current.pool)
+      : [current.position];
+    return { page, lastPage, moved };
+  }
+  async function doWithdraw() {
+    await refresh();
+    const { ata, create } = await ensureUserAta();
+    const registry = await registryRemovalAccounts();
+    const ix = await instruction("withdraw", [], [
+      meta(current.state), meta(current.pool, true), meta(current.epoch, true), meta(current.position, true),
+      meta(current.poolData.depositVault, true), meta(current.poolData.prizeVault, true),
+      meta(registry.page, true), meta(registry.lastPage, true), meta(registry.moved, true),
+      meta(ata, true), meta(wallet.publicKey, true, true), meta(TOKEN_PROGRAM),
+    ]);
+    await send(create ? [create, ix] : [ix]);
+    setStatus("Withdrawal submitted.");
+    await refresh();
+  }
+  async function doRefund() {
+    await refresh();
+    const accounts = await connection.getProgramAccounts(PROGRAM_ID, {
+      filters: [
+        { dataSize: 108 },
+        { memcmp: { offset: 8, bytes: wallet.publicKey.toBase58() } },
+      ],
+    });
+    let refund = null;
+    for (const account of accounts) {
+      const userEpoch = decodeUserEpoch(account.account.data);
+      if (userEpoch.refundClaimed) continue;
+      const epochData = await accountData(userEpoch.epoch);
+      if (epochData) {
+        const decoded = decodeEpoch(epochData);
+        if (decoded.phase === 5 && decoded.pool.equals(current.pool)) {
+          refund = { epoch: userEpoch.epoch, userEpoch: account.pubkey };
+          break;
+        }
+      }
+    }
+    if (!refund) throw new Error("No unclaimed cancelled-epoch refund was found for this pool.");
+    const { ata, create } = await ensureUserAta();
+    const registry = await registryRemovalAccounts();
+    const ix = await instruction("claim_refund", [], [
+      meta(current.state), meta(current.pool, true), meta(refund.epoch, true), meta(current.position, true),
+      meta(refund.userEpoch, true), meta(current.poolData.depositVault, true),
+      meta(registry.page, true), meta(registry.lastPage, true), meta(registry.moved, true),
+      meta(ata, true), meta(wallet.publicKey, true, true), meta(TOKEN_PROGRAM),
+    ]);
+    await send(create ? [create, ix] : [ix]);
+    setStatus("Cancelled epoch refund submitted.");
+    await refresh();
+  }
+  async function doCrank() {
+    await refresh();
+    const { pool, epoch, poolData, epochData } = current;
+    let ix;
+    if ((epochData.phase === 0 || epochData.phase === 1) &&
+        epochData.rolloverComplete &&
+        Math.floor(Date.now() / 1000) >= epochData.depositEnd) {
+      ix = await instruction("close_deposit_window", [], [
+        meta(pool, true), meta(epoch, true), meta(wallet.publicKey, false, true),
+      ]);
+    } else if (epochData.phase === 2 && !epochData.entriesAssigned) {
+      const pageIndex = epochData.assignmentCursor / BigInt(REGISTRY_CAPACITY);
+      const [page] = registryAddress(pool, pageIndex);
+      const pageData = await accountData(page);
+      if (!pageData) throw new Error("Registry page is missing while assigning entries.");
+      const registry = decodeRegistry(pageData);
+      const userEpochs = registry.owners.map((owner) =>
+        meta(userEpochAddress(owner, epoch)[0], true));
+      ix = await instruction("assign_entries_batch", [u64(pageIndex)], [
+        meta(pool), meta(epoch, true), meta(page), meta(wallet.publicKey, false, true),
+      ]);
+      const batch = new TransactionInstruction({ ...ix, keys: [...ix.keys, ...userEpochs] });
+      await send([batch]);
+      setStatus("Entry ranges assigned for one registry page.");
+      await refresh();
+      return;
+    } else if (epochData.phase === 2 &&
+               epochData.entriesAssigned &&
+               Math.floor(Date.now() / 1000) >= epochData.lockEnd) {
+      const ixDraw = await instruction("draw", [], [
+        meta(current.state), meta(pool, true), meta(epoch, true), meta(poolData.prizeVault),
+        meta(SLOT_HASHES), meta(wallet.publicKey, false, true),
+      ]);
+      await send([ixDraw]);
+      setStatus("Draw seed recorded.");
+      await refresh();
+      return;
+    } else if (epochData.phase === 3 && epochData.winnersGenerated < epochData.winnerCount) {
+      const accounts = [];
+      for (let offset = 0; offset < BATCH_SIZE; offset++) {
+        const nonce = epochData.winnerNonce + BigInt(offset);
+        const digest = await crypto.subtle.digest("SHA-256", concat(epochData.randomSeed, u64(nonce)));
+        const view = new DataView(digest);
+        const ticket = view.getBigUint64(0, true) % epochData.totalEntries;
+        accounts.push(meta(winnerAddress(epoch, ticket)[0], true));
+      }
+      ix = await instruction("select_winners_batch", [], [
+        meta(epoch, true), meta(wallet.publicKey, true, true), meta(SystemProgram.programId),
+      ]);
+      await send([new TransactionInstruction({ ...ix, keys: [...ix.keys, ...accounts] })]);
+      setStatus("Winner selection batch submitted.");
+      await refresh();
+      return;
+    } else if (epochData.phase === 5 ||
+               ((epochData.phase === 3 || epochData.phase === 4) &&
+                Math.floor(Date.now() / 1000) >= epochData.withdrawEnd)) {
+      const nextEpochNumber = poolData.currentEpoch + 1n;
+      const [nextEpoch] = epochAddress(pool, nextEpochNumber);
+      ix = await instruction("close_epoch", [u64(nextEpochNumber)], [
+        meta(pool, true), meta(epoch, true), meta(nextEpoch, true),
+        meta(wallet.publicKey, true, true), meta(SystemProgram.programId),
+      ]);
+    } else if (!epochData.rolloverComplete) {
+      const previousEpochNumber = poolData.currentEpoch - 1n;
+      const [sourceEpoch] = epochAddress(pool, previousEpochNumber);
+      const sourceInfo = await accountData(sourceEpoch);
+      if (!sourceInfo) throw new Error("Previous epoch is missing during rollover.");
+      const source = decodeEpoch(sourceInfo);
+      const cancelled = source.phase === 5;
+      const pageIndex = cancelled
+        ? (poolData.registryCount - 1n) / BigInt(REGISTRY_CAPACITY)
+        : source.rolloverCursor / BigInt(REGISTRY_CAPACITY);
+      const [page] = registryAddress(pool, pageIndex);
+      const pageData = await accountData(page);
+      if (!pageData) throw new Error("Registry page is missing during rollover.");
+      const registry = decodeRegistry(pageData);
+      const [nextEpoch] = epochAddress(pool, poolData.currentEpoch);
+      const remaining = [];
+      if (cancelled) {
+        const lastOwner = registry.owners[registry.owners.length - 1];
+        if (!lastOwner) throw new Error("Cancelled rollover registry is empty but not marked complete.");
+        remaining.push(meta(positionAddress(lastOwner, pool)[0], true));
+      } else {
+        for (const owner of registry.owners) {
+          remaining.push(meta(positionAddress(owner, pool)[0], true));
+          remaining.push(meta(userEpochAddress(owner, nextEpoch)[0], true));
+        }
+      }
+      ix = await instruction("rollover_batch", [u64(previousEpochNumber), u64(pageIndex)], [
+        meta(pool, true), meta(sourceEpoch, true), meta(nextEpoch, true), meta(page, true),
+        meta(wallet, true, true), meta(SystemProgram.programId),
+      ]);
+      await send([new TransactionInstruction({ ...ix, keys: [...ix.keys, ...remaining] })]);
+      setStatus("Rollover batch submitted.");
+      await refresh();
+      return;
+    } else {
+      setStatus("No permissionless crank is due yet.");
+      return;
+    }
+    await send([ix]);
+    setStatus("Pool advanced.");
+    await refresh();
+  }
+
+  ui("connect").addEventListener("click", () => run(connect));
+  ui("refresh").addEventListener("click", () => run(refresh));
+  ui("deposit").addEventListener("click", () => run(doDeposit));
+  ui("scratch").addEventListener("click", () => run(doScratch));
+  ui("withdraw").addEventListener("click", () => run(doWithdraw));
+  ui("refund").addEventListener("click", () => run(doRefund));
+  ui("crank").addEventListener("click", () => run(doCrank));
+  ui("tier").addEventListener("change", () => run(refresh));
+  ui("lock").addEventListener("change", () => run(refresh));
+  setInterval(() => { if (current) updateView(); }, 1000);
+
+  async function run(action) {
+    if (busy) return;
+    busy = true;
+    for (const button of document.querySelectorAll("button")) button.disabled = true;
+    try { await action(); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setStatus(`Error: ${message}`);
+      log(message);
+    } finally {
+      busy = false;
+      for (const button of document.querySelectorAll("button")) button.disabled = false;
+    }
+  }
+})();
+</script>
+</body>
+</html>
